@@ -178,7 +178,16 @@ Options:
                         ("-" for stdout). With "-", stdout contains only
                         JSON. Includes key analysis, validation, and
                         organization/repository discovery results. Written
-                        only when the key parses successfully.
+                        only when the key parses successfully. The document
+                        carries a "schema_version" (currently 1) — key
+                        automation off it rather than the tool version.
+  --gitea-token TOKEN   Gitea.com API token for organization discovery
+                        (required — the endpoint returns 401 without it;
+                        or set GITEA_TOKEN)
+  --codeberg-token TKN  Codeberg API token for organization discovery
+                        (required — same 401 behavior; or set CODEBERG_TOKEN)
+  --gitee-token TOKEN   Gitee API token for organization discovery
+                        (required; or set GITEE_TOKEN)
   --no-banner           Suppress banner output
   
   --timeout SECONDS     Per-connection timeout (default: 5)
@@ -256,6 +265,21 @@ keychecker --version
 | **CODING.net** 🇨🇳 | `git@e.coding.net` | Key confirmation | Chinese DevOps platform (Tencent) |
 | **CodeUP** 🇨🇳 | `git@codeup.aliyun.com` | Username extraction | Chinese DevOps Git (Alibaba Cloud) |
 | **GitFlic** 🇷🇺 | `git@gitflic.ru` | Key confirmation | Russian Git hosting platform |
+
+### Organization Discovery
+
+Organization discovery support varies by provider (reported honestly in
+`--json` as `org_discovery_capability` + `org_discovery_note` instead of a
+silent empty list):
+
+| Capability | Providers | Behavior |
+|------------|-----------|----------|
+| `api` | GitHub | Public API, works without a token (`--github-token` raises rate limits) |
+| `heuristic` | Hugging Face | Probe-based candidate guessing |
+| `token-required` | Gitea.com, Codeberg, Gitee | API endpoints return **401 without a token** (verified 2026-12-03) — pass `--gitea-token` / `--codeberg-token` / `--gitee-token` (or the `GITEA_TOKEN` / `CODEBERG_TOKEN` / `GITEE_TOKEN` env vars) |
+| `none` | GitLab, Bitbucket, Azure DevOps, SourceHut, Launchpad, and others | Not available; manual `--org` targeting still works for repository discovery |
+
+Manual `--org` targeting works for every provider regardless of capability.
 
 ### Custom / Self-Hosted Servers
 
