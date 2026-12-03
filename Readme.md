@@ -462,6 +462,10 @@ See `scripts/README.md` for detailed script documentation.
 | `3` | Repository discovery attempted, no repositories found |
 | `4` | Key parsed but flagged (deprecated/insecure) |
 
+Exit-code precedence: `4` (key-level security finding) wins over `2`/`3`
+(run-outcome codes) — a flagged key is reported even when servers are
+unreachable or discovery finds nothing.
+
 ---
 
 ## 🗺️ Roadmap

@@ -651,16 +651,14 @@ async def run_analysis(args: Any) -> int:
             if args.verbose:
                 formatter.print_verbose(f"JSON summary written to: {args.json}")
 
-        # Determine exit code
+        # Determine exit code — precedence: a flagged key (4) survives
+        # infrastructure outcomes (2/3); the security finding is the tool's
+        # core output and must not be masked by transient network results.
+        # (2) and (3) can coexist when discovery runs against unreachable
+        # servers (per-repo errors are swallowed → empty list); (3) then
+        # wins over (2), which is acceptable — both describe the run.
         exit_code = 0
 
-        # Check for security issues
-        if analysis_result.get("security"):
-            security = analysis_result["security"]
-            if security.get("deprecated") or security.get("insecure"):
-                exit_code = 4
-
-        # Check validation results
         if validation_results:
             all_unreachable = all(
                 not result.get("reachable", False)
@@ -674,6 +672,12 @@ async def run_analysis(args: Any) -> int:
             accessible_repos = repo_discovery_results.get("accessible_repositories", [])
             if not accessible_repos:
                 exit_code = 3
+
+        # Check for security issues (highest precedence)
+        if analysis_result.get("security"):
+            security = analysis_result["security"]
+            if security.get("deprecated") or security.get("insecure"):
+                exit_code = 4
 
         return exit_code
 
