@@ -40,6 +40,22 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   section is replaced by shipped/planned status pointing at `PLAN.md`
   (stale "OIDC Publication" item removed — trusted publishing shipped in
   1.7.0); project-structure tree now matches the tree (`docs/` exists).
+- Dependency/tooling hygiene: the declared-but-unused `asyncssh`
+  dependency is removed; dev tooling is now defined once as a PEP 735
+  `[dependency-groups]` dev group (the duplicate
+  `[project.optional-dependencies].dev` block is gone — `uv sync`
+  installs project + dev tools; `--all-extras` references updated in CI
+  and publish workflows; `scripts/setup-dev.sh` simplified);
+  `requirements.txt` is trimmed to runtime dependencies.
+- Real coverage tooling: `pytest` now runs with `pytest-cov` (branch
+  mode) behind a `fail_under = 49` ratchet — enforced in
+  `scripts/test.sh` and CI; baseline measured at 49.64% branch coverage
+  (16/19 providers still untested — Phase 3 raises it; dead-code removal
+  in this release already lifted it to 50.59%).
+- Generated SBOMs are no longer committed: `sbom/` (~1.2 MB of
+  regenerable CycloneDX/SPDX JSON) removed from git and gitignored;
+  `sbom.yml` already uploads them as workflow artifacts. Policy documented
+  in `docs/security.md`.
 
 ### Fixed
 
@@ -57,9 +73,16 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   `UserKnownHostsFile=/dev/null`, matching the direct-ssh path — provider
   host keys are no longer persisted into the user's real `~/.ssh/known_hosts`.
 
-### Deprecated
-
 ### Removed
+
+- Dead code paths: `ServerValidator.validate_servers` / `add_provider` /
+  `get_supported_servers` (no callers), three unused `GitHubProvider`
+  methods (`get_user_public_repositories`, `enhanced_organization_discovery`,
+  `get_repository_insights`), the unreachable `requires_repo_path`
+  branches in `utils/output.py` (no provider ever set the flag; the README
+  example output was updated accordingly), and the vestigial
+  `HAS_TQDM` / `HAS_AIOHTTP` optional-import guards (both packages are
+  hard dependencies, so the fallback branches could never run).
 
 ### Security
 

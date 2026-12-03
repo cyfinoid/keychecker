@@ -9,6 +9,88 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 2 hygiene batch: asyncssh removal, dead code, real coverage, SBOM policy
+
+**Summary:** PLAN Phase 2 executed. The declared-but-never-imported
+`asyncssh` dependency is gone, dev tooling has a single source (PEP 735
+dependency-groups; the duplicate extras block is removed), coverage is
+real (`pytest-cov`, branch mode, `fail_under` ratchet wired into
+`scripts/test.sh` and CI), dead code paths are deleted, and generated
+SBOMs are no longer committed.
+
+**Changes:**
+- `pyproject.toml`: asyncssh dropped from dependencies;
+  `[project.optional-dependencies].dev` removed (identical duplicate of
+  the dependency-groups dev list) with `pytest-cov` added to the dev
+  group; `[tool.coverage.run] branch=true, source=keychecker` and
+  `[tool.coverage.report] fail_under=49` (baseline measured 49.64% branch
+  coverage on Python 3.13 with 16/19 providers untested; floor kept under
+  baseline for cross-version variance across the CI 3.10–3.13 matrix —
+  ratchet upward, never lower).
+- `uv.lock`: re-locked properly with a scratch uv 0.13.4 venv (system uv
+  0.10.12 is rejected by `[tool.uv] required-version`) — asyncssh and its
+  now-unneeded edges removed, pytest-cov/coverage added;
+  `uv lock --check` passes.
+- `requirements.txt`: trimmed to runtime deps (was also listing dev tools
+  and a stale "optional" section); still shipped via MANIFEST.in.
+- `scripts/setup-dev.sh`: `uv pip install -e ".[dev]"` + separate
+  bandit/pip-audit installs → single `uv sync` (dev group comes from
+  dependency-groups).
+- `scripts/test.sh`: the "with coverage" echo is now honest — pytest runs
+  with `--cov=keychecker --cov-report=term-missing` and the
+  `fail_under` gate fails the script.
+- `.github/workflows/ci.yml` + `publish.yml`: `uv sync --all-extras` →
+  `uv sync` (extras no longer exist); test job runs with coverage.
+- Dead code removed (no callers anywhere in code or tests): `ServerValidator.validate_servers` / `add_provider` /
+  `get_supported_servers`; `GitHubProvider.get_user_public_repositories` /
+  `enhanced_organization_discovery` / `get_repository_insights`; the
+  unreachable `requires_repo_path` elif branches in `utils/output.py`
+  (no provider ever set the flag — README example output updated from
+  "auth success, username=? (repo path required)" to "authenticated ✅");
+  the `HAS_TQDM` / `HAS_AIOHTTP` optional-import guards (both are hard
+  dependencies) with their dead fallback branches collapsed —
+  `api_available` JSON field kept, now constant `True` for schema
+  compatibility.
+- `sbom/` untracked (`git rm -r --cached`, files kept on disk) +
+  gitignored; `docs/security.md` documents the artifacts-only policy.
+  `sbom.yml` already uploaded artifacts, so no workflow change needed.
+
+**Commands:**
+- `python3 -m venv /tmp/opencode/uvenv && pip install uv==0.13.4 && uv lock`
+  (proper re-lock under the pinned-version window; hand-editing rejected).
+- `.venv/bin/python -m pytest tests/ -q --cov=keychecker` → 162 passed,
+  gate green (50.59% after dead-code removal — removing untested dead
+  lines raised coverage from 49.64%).
+- `grep -rn asyncssh` across pyproject/requirements/lock/code → no
+  matches; `/tmp/opencode/uvenv/bin/uv lock --check` → resolved, in sync.
+- `ruff format --check` + `ruff check` + `mypy keychecker/` → clean.
+
+**Verification:**
+- Dead-code grep: zero references to any removed symbol before deletion.
+- Coverage gate proven to fail (set to 50 first → FAIL at 49.64%) before
+  settling the floor at 49 — the ratchet actually bites.
+- Fresh-eyes subagent review of the full Phase 2 diff (see Notes for
+  findings).
+
+**Notes:**
+- Review trail: mid-implementation self-review caught two leftover
+  `HAS_AIOHTTP` references in `GitHubProvider.discover_repositories`
+  (also flagged by mypy/ruff/pytest immediately) — fixed
+  (`api_available=True` for JSON compatibility; `base_method` no longer
+  ANDs the always-True flag) — and an E402 from a misplaced tqdm import —
+  fixed by ordering imports before the macOS comment block. Independent
+  fresh-eyes subagent review of the finished diff: 1 MINOR (stale
+  `requires_repo_path` key in a test fixture — fixed), 1 REFUTED
+  (`asyncssh` in keychecker.egg-info is an untracked regenerable build
+  artifact, not a repo reference); no REAL findings; removed-symbol grep
+  and coverage/changelog claims independently verified.
+- `aidc-review-record` command is not available in this environment; the
+  review outcome is recorded here and in the session log instead.
+- coverage measurement note: `--cov-report=term` displays rounded 50%;
+  the gate compares raw 49.64% — why the floor is 49, not 50.
+
+---
+
 ## 2026-12-03 — PLAN execution kickoff: single-release model + phase-1 correctness batch
 
 **Summary:** PLAN.md restructured to the maintainer's execution model (ONE

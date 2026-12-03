@@ -62,6 +62,10 @@ green with no `test_keys/` present; README/docs links resolve.
 
 ## Phase 2 — Hygiene & tooling honesty
 
+**Status: implemented 2026-12-03 — commit hashes pending maintainer
+signature. Coverage baseline 49.64% → 50.59% after dead-code removal;
+`fail_under = 49` ratchet wired into scripts/test.sh + CI.**
+
 Shrinks the surface before any refactor touches it.
 
 | # | Task | Files | Notes |
