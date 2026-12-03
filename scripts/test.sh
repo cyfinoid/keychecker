@@ -64,8 +64,11 @@ uv run mypy keychecker/ || {
     exit 1
 }
 
-echo "🧪 Running tests with coverage..."
-uv run pytest -v tests/
+echo "🧪 Running tests with coverage (fails below the fail_under ratchet)..."
+uv run pytest -v tests/ --cov=keychecker --cov-report=term-missing || {
+  echo "❌ Tests or coverage gate failed."
+  exit 1
+}
 
 echo "🔒 Running security checks..."
 echo "Running bandit security scan..."

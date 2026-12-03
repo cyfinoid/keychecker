@@ -80,12 +80,9 @@ if [[ -z "$VIRTUAL_ENV" ]]; then
 fi
 
 # Install package in editable mode with development dependencies
-echo "📦 Installing package in editable mode with uv..."
-uv pip install -e ".[dev]"
-
-# Install additional development tools
-echo "🔧 Installing additional development tools..."
-uv pip install bandit pip-audit
+# (PEP 735 dependency-groups from pyproject.toml — single source, no extras)
+echo "📦 Installing package + dev dependency group via uv sync..."
+uv sync
 
 # Generate lock file for reproducible builds
 echo "🔒 Generating lock file..."

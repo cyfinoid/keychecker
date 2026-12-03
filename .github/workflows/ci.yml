@@ -33,10 +33,10 @@ jobs:
       run: uv python install ${{ matrix.python-version }}
     
     - name: Install dependencies
-      run: uv sync --all-extras
+      run: uv sync
     
     - name: Run tests
-      run: uv run pytest -v
+      run: uv run pytest -v --cov=keychecker --cov-report=term-missing
     
   lint:
     runs-on: ubuntu-latest
@@ -58,7 +58,7 @@ jobs:
       run: uv python install 3.11
     
     - name: Install dependencies
-      run: uv sync --all-extras
+      run: uv sync
     
     - name: Run linting
       # ruff adopted from PR #5 by @prgyn8 — replaces flake8 + black
@@ -90,7 +90,7 @@ jobs:
       run: uv python install 3.11
     
     - name: Install dependencies
-      run: uv sync --all-extras
+      run: uv sync
     
     - name: Run Bandit security scan
       uses: PyCQA/bandit-action@67a458d90fa11fb1463e91e7f4c8f068b5863c7f # v1.0.1
