@@ -9,6 +9,113 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Dependency bumps (superseding dependabot PRs #57–#62), JSON output (#6), error messages (#8), uv cache (#4), trusted publishing (#19)
+
+**Summary:** Applied all six open dependabot version-bump PRs in one pass so
+they can be closed, added `--json` machine-readable output (issue #6),
+sharpened key-file error messages (issue #8), enabled the uv cache in CI
+(issue #4 / cache half of PR #5), and moved PyPI/TestPyPI publishing to
+trusted publishing (issue #19). No commit made in the container; the user
+commits with signing from the main machine.
+
+**What & why:**
+
+1. *Version bumps (PRs #57–#62).* Floors moved in `pyproject.toml`
+   (dependencies + dev extras + PEP 735 group), `requirements.txt`, and
+   `uv.lock`: cryptography ≥50.0.2, asyncssh ≥2.24.1, aiohttp ≥3.14.4,
+   ruff ≥0.16.10, mypy ≥2.4.0. PR #62 (uv 0.12.23 → 0.13.4) additionally
+   required: `[tool.uv] required-version` window `>=0.13.0,<0.14.0`, the four
+   `version: "0.13.4"` pins in `ci.yml` and four in `publish.yml`, and a
+   regenerated hash-pinned `requirements-uv.txt` (19 sha256 digests fetched
+   live from the PyPI JSON API for uv 0.13.4).
+
+2. *uv.lock policy.* Re-locked with uv 0.13.4 (lock revision 3 → 5, required
+   by the new required-version window). A bare `uv lock` over-shot the
+   dependabot targets (cryptography 51.0.0, ruff 0.17.6, asyncssh 2.24.2,
+   mypy 2.4.1, aiohttp 3.14.5), so the six packages were pinned back with
+   `uv lock --upgrade-package <name>==<version>` to exactly match the PRs.
+   Transitive deps moved where upstream required (cffi 2.1.1 on newer
+   Pythons, mypy-extensions 1.2.0, ast-serialize 0.13.1, librt 0.17.0).
+   The `[options]` block (`exclude-newer` epoch +
+   `exclude-newer-span = "P7D"`) was restored verbatim per the 2026-10-06
+   convention — note it must sit *after* `resolution-markers` in the TOML or
+   it swallows that key into the options table. `uv lock --check` fails under
+   P7D drift by design (same as post-1.6.0 state); CI's `uv sync --all-extras`
+   was verified in a scratch copy to keep the exact pins.
+
+3. *`--json FILE` (issue #6).* New CLI flag; document shape:
+   `keychecker_version`, `input`, `key`, `public_key`, `security`, `insights`,
+   `warnings`, `validation`, `organization_discovery`,
+   `repository_discovery` (sections the run didn't reach stay `null`).
+   `--json -` suppresses all human output so stdout is pure JSON; verbose
+   logs stay on stderr. JSON is written only when the key parses — error
+   paths exit 1 without a document. Implemented via a `json_doc` dict
+   assembled in `run_analysis` and written after discovery by
+   `_write_json_output` (mirrors `_append_csv_row` style).
+
+4. *Error messages (issue #8).* `analyze_key_file` now: rejects empty
+   files explicitly; diagnoses corrupt OpenSSH keys via new
+   `_diagnose_openssh_corruption` helper (truncated body / invalid base64 /
+   missing `openssh-key-v1\0` magic — safe because passphrase-protected keys
+   take the `TypeError` path to `_analyze_encrypted_key` before this branch);
+   lists supported formats in the fallback message; and the output formatter
+   adds an explicit "server validation not possible without the passphrase"
+   note for encrypted keys without a derived public part.
+
+5. *uv cache (issue #4, cache half of PR #5).* `enable-cache: true` added to
+   every `astral-sh/setup-uv` step in `ci.yml` (4 jobs) and `publish.yml`
+   (4 jobs). History note: the cache half of PR #5 was declined during 1.6.0
+   release prep when only its ruff half was adopted; issue #4 remains open,
+   and this change addresses it. Drop this hunk if the decline was final.
+
+6. *Trusted publishing (issue #19).* `publish.yml`: both publish jobs gained
+   `id-token: write`; the twine-upload steps (TWINE_USERNAME/TWINE_PASSWORD
+   secrets) were replaced by
+   `pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3`
+   (SHA from the repo's tags API, hash-pinned to match repo policy;
+   TestPyPI adds `repository-url: https://test.pypi.org/legacy/`). The
+   now-unneeded `uv tool install twine` was dropped from both publish jobs
+   (kept in `build` for `twine check`). One-time manual setup required
+   before first use: add pending publishers (owner `cyfinoid`, repo
+   `keychecker`, workflow `publish.yml`) in PyPI and TestPyPI settings, then
+   revoke `PYPI_API_TOKEN`/`TESTPYPI_API_TOKEN` secrets after the first
+   trusted publish succeeds.
+
+**Commands:**
+- `.venv/bin/pip install uv==0.13.4 && .venv/bin/uv lock` then
+  `uv lock --upgrade-package cryptography==50.0.2 --upgrade-package
+  asyncssh==2.24.1 --upgrade-package aiohttp==3.14.4 --upgrade-package
+  ruff==0.16.10 --upgrade-package mypy==2.4.0`
+- `.venv/bin/uv sync --all-extras` (venv onto new pins)
+- `.venv/bin/python -m pytest -q` → 81 passed
+- `ruff check` / `ruff format --check` / `mypy keychecker/` → clean
+- YAML sanity: both workflows parse; publish jobs show
+  `{'contents': 'read', 'id-token': 'write'}` only
+- E2E: `python -m keychecker test_keys/github_anantshri --no-validate --json -`
+  → pure JSON on stdout; `--json FILE` alongside human output
+- `sbom/code.cdx.json` + `sbom/code.spdx.json` regenerated as a side effect
+  of the aidc-scan license gate (syft 1.51.1 → 1.54.1); verified the new
+  SBOM package graph reflects cryptography@50.0.2, asyncssh@2.24.1,
+  aiohttp@3.14.4 — kept intentionally, matching the release-prep convention
+  of refreshing SBOMs when dependencies change.
+
+**Notes:**
+- Issue triage result: #7 (exit codes) and #9 (GitHub org discovery) are
+  already implemented on `bh-eu-prep` (documented exit codes 0–4;
+  `--org`/`--no-org-discovery`/`--github-token`) — close both when this
+  ships. #3 (uv install shenanigans) is already satisfied by the hash-pinned
+  `astral-sh/setup-uv` action + `requirements-uv.txt` wired into
+  `scripts/install.sh`/`setup-dev.sh` — close as done. #4 and #6 and #8 are
+  addressed by this change. #19 is addressed for the workflow side; the
+  PyPI-side pending-publisher setup is manual.
+- Pre-existing quirk noted, not changed: `run_analysis`'s except branches
+  call `formatter.print_error(..., 1)` which `sys.exit()`s, making the
+  following `return 1` lines unreachable dead code.
+- `keychecker`'s own version stays 1.6.0; release bump handled by
+  `scripts/version.sh` at release time.
+- `aidc-review-record` command not present in this container (only
+  `aidc-scan`); review outcome recorded here and in the session log instead.
+
 ## 2026-10-06 — Release prep: 1.6.0 (1.5.0 withdrawn before publishing)
 
 **Summary:** Version bumped 1.1.0 → 1.6.0 for release; CHANGELOG's

@@ -5,9 +5,10 @@ Command-line interface for KeyChecker.
 import argparse
 import asyncio
 import csv
+import json
 import os
 import sys
-from typing import Any, List
+from typing import Any, Dict, List
 
 from keychecker.core.key_analyzer import SSHKeyAnalyzer
 from keychecker.core.server_validator import ServerValidator
@@ -94,6 +95,16 @@ def _append_csv_row(csv_path: str, row: List[str]) -> None:
     """Append a single CSV row to ``csv_path`` (created if missing)."""
     with open(csv_path, "a", newline="") as f:
         csv.writer(f).writerow(row)
+
+
+def _write_json_output(path: str, doc: Dict[str, Any]) -> None:
+    """Write the JSON summary document to ``path`` ('-' means stdout)."""
+    text = json.dumps(doc, indent=2, sort_keys=True)
+    if path == "-":
+        print(text)
+    else:
+        with open(path, "w") as f:
+            f.write(text + "\n")
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -218,6 +229,17 @@ Exit codes:
     )
 
     parser.add_argument(
+        "--json",
+        metavar="FILE",
+        help=(
+            "Write a machine-readable JSON summary to FILE ('-' for stdout). "
+            "With '-', human-readable output is suppressed so stdout contains "
+            "only JSON. Includes key analysis, validation, and organization/"
+            "repository discovery results. Written only when the key parses."
+        ),
+    )
+
+    parser.add_argument(
         "--no-banner", action="store_true", help="Suppress banner output"
     )
 
@@ -256,8 +278,27 @@ async def run_analysis(args: Any) -> int:
     )
     formatter = OutputFormatter(no_banner=args.no_banner, verbose=args.verbose)
 
+    # `--json -` means stdout must contain only the JSON document, so all
+    # human-readable output is suppressed.
+    json_stdout = bool(args.json) and args.json == "-"
+
+    # JSON document assembled as the run progresses; written at the end.
+    json_doc: Dict[str, Any] = {
+        "keychecker_version": __version__,
+        "input": None,
+        "key": None,
+        "public_key": None,
+        "security": None,
+        "insights": None,
+        "warnings": None,
+        "validation": None,
+        "organization_discovery": None,
+        "repository_discovery": None,
+    }
+
     # Print banner
-    formatter.print_banner()
+    if not json_stdout:
+        formatter.print_banner()
 
     try:
         # Analyze the key
@@ -266,10 +307,22 @@ async def run_analysis(args: Any) -> int:
 
         analysis_result = analyzer.analyze_key_file(args.input_file)
 
+        # Record the key analysis in the JSON document
+        for section in (
+            "input",
+            "key",
+            "public_key",
+            "security",
+            "insights",
+            "warnings",
+        ):
+            json_doc[section] = analysis_result.get(section)
+
         # Print key analysis results immediately
-        key_output = formatter.format_key_analysis(analysis_result)
-        print(key_output)
-        sys.stdout.flush()  # Ensure output is displayed immediately
+        if not json_stdout:
+            key_output = formatter.format_key_analysis(analysis_result)
+            print(key_output)
+            sys.stdout.flush()  # Ensure output is displayed immediately
 
         # Save public key if requested
         if args.public_out and analysis_result["public_key"]["key_string"]:
@@ -301,9 +354,10 @@ async def run_analysis(args: Any) -> int:
                 )
 
             # Print validation header
-            print("")
-            print("Validation:")
-            sys.stdout.flush()  # Ensure header is displayed immediately
+            if not json_stdout:
+                print("")
+                print("Validation:")
+                sys.stdout.flush()  # Ensure header is displayed immediately
 
             # Temporarily disable progress to prevent interference with validation
             for provider in validator.providers.values():
@@ -317,19 +371,24 @@ async def run_analysis(args: Any) -> int:
                 validation_results[server_name] = result
 
                 # Print individual validation result immediately
-                validation_output = formatter.format_single_validation_result(
-                    server_name, result
-                )
-                print(validation_output)
-                sys.stdout.flush()  # Ensure output is displayed immediately
+                if not json_stdout:
+                    validation_output = formatter.format_single_validation_result(
+                        server_name, result
+                    )
+                    print(validation_output)
+                    sys.stdout.flush()  # Ensure output is displayed immediately
 
             # Restore progress setting
             for provider in validator.providers.values():
                 provider._progress_enabled = provider.show_progress
 
+        if validation_results:
+            json_doc["validation"] = validation_results
+
         # Add a clear line after validation to prevent progress bar interference
-        print("")
-        sys.stdout.flush()
+        if not json_stdout:
+            print("")
+            sys.stdout.flush()
 
         # Append a CSV summary row if requested
         if args.csv:
@@ -343,6 +402,7 @@ async def run_analysis(args: Any) -> int:
 
         # Run repository discovery if requested
         repo_discovery_results = None
+        org_discovery_info = None
         if args.discovery:
             # For repository discovery, we need exactly one server specified
             if not args.validate or len(args.validate) != 1:
@@ -372,9 +432,13 @@ async def run_analysis(args: Any) -> int:
                 args.input_file, target_server, manual_orgs, discover_via_api
             )
             if org_discovery_info:
-                org_output = formatter.format_organization_discovery(org_discovery_info)
-                print(org_output)
-                sys.stdout.flush()  # Ensure output is displayed immediately
+                json_doc["organization_discovery"] = org_discovery_info
+                if not json_stdout:
+                    org_output = formatter.format_organization_discovery(
+                        org_discovery_info
+                    )
+                    print(org_output)
+                    sys.stdout.flush()  # Ensure output is displayed immediately
 
             # Then run full repository discovery
             repo_discovery_results = await validator.discover_repositories(
@@ -386,15 +450,25 @@ async def run_analysis(args: Any) -> int:
             )
 
             # Add a clear line after progress bars before showing results
-            print("")
-            sys.stdout.flush()
+            if not json_stdout:
+                print("")
+                sys.stdout.flush()
 
             # Print repository discovery results immediately
-            repo_output = formatter.format_repository_discovery_results(
-                repo_discovery_results
-            )
-            print(repo_output)
-            sys.stdout.flush()  # Ensure output is displayed immediately
+            if repo_discovery_results:
+                json_doc["repository_discovery"] = repo_discovery_results
+            if not json_stdout:
+                repo_output = formatter.format_repository_discovery_results(
+                    repo_discovery_results
+                )
+                print(repo_output)
+                sys.stdout.flush()  # Ensure output is displayed immediately
+
+        # Write the JSON summary document
+        if args.json:
+            _write_json_output(args.json, json_doc)
+            if args.verbose:
+                formatter.print_verbose(f"JSON summary written to: {args.json}")
 
         # Determine exit code
         exit_code = 0

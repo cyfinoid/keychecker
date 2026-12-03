@@ -31,9 +31,9 @@ classifiers = [
 ]
 keywords = ["ssh", "key", "fingerprint", "git", "github", "gitlab", "bitbucket", "security", "audit"]
 dependencies = [
-    "cryptography>=50.0.1",
-    "asyncssh>=2.24.0",
-    "aiohttp>=3.14.3",
+    "cryptography>=50.0.2",
+    "asyncssh>=2.24.1",
+    "aiohttp>=3.14.4",
     "tqdm>=4.70.1",
 ]
 
@@ -41,8 +41,8 @@ dependencies = [
 dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
-    "ruff>=0.16.9",
-    "mypy>=2.3.0",
+    "ruff>=0.16.10",
+    "mypy>=2.4.0",
     "types-tqdm>=4.70.0",
     "bandit>=1.9.4",
     "pip-audit>=2.10.1",
@@ -90,15 +90,15 @@ python_functions = ["test_*"]
 
 # uv-specific configurations
 [tool.uv]
-required-version = ">=0.12.0,<0.13.0"
+required-version = ">=0.13.0,<0.14.0"
 
 # PEP 735 dependency groups (replaces the deprecated [tool.uv] dev-dependencies)
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
-    "ruff>=0.16.9",
-    "mypy>=2.3.0",
+    "ruff>=0.16.10",
+    "mypy>=2.4.0",
     "types-tqdm>=4.70.0",
     "bandit>=1.9.4",
     "pip-audit>=2.10.1",

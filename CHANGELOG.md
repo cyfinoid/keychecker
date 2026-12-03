@@ -12,15 +12,43 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
-### Changed
-
-### Deprecated
-
-### Removed
+- `--json FILE` option that writes a machine-readable JSON summary: key
+  analysis (type, bits, fingerprints, comment), validation results,
+  organization discovery, and repository discovery, plus the tool version.
+  Use `--json -` to emit pure JSON on stdout (human-readable output is
+  suppressed in that mode). Addresses issue #6.
 
 ### Fixed
 
+- Windows (MINGW/MSYS/Cygwin) fallback in `scripts/install.sh` no longer
+  installs a uv version (`0.12.23`) that the project's own
+  `[tool.uv] required-version` window rejects; it now installs a compatible
+  range and `scripts/README.md` states the current pinned version.
+
+### Changed
+
+- Clearer error messages for unusable key files (issue #8): empty files are
+  rejected explicitly; corrupted OpenSSH keys are diagnosed (truncated body,
+  invalid base64, unrecognized structure) instead of a single generic
+  message; the fallback message now lists supported formats; and
+  passphrase-protected keys analysed structurally carry an explicit note that
+  server validation is not possible without the passphrase.
+- Dependency bumps from open dependabot PRs (#57–#62): cryptography
+  50.0.1 → 50.0.2, asyncssh 2.24.0 → 2.24.1, aiohttp 3.14.3 → 3.14.4,
+  ruff 0.16.9 → 0.16.10, mypy 2.3.0 → 2.4.0, uv 0.12.23 → 0.13.4 (including
+  the `[tool.uv] required-version` window and hash-pinned
+  `requirements-uv.txt`).
+- CI: uv cache enabled on every `setup-uv` step (issue #4; proposed in
+  PR #5 by @prgyn8, whose ruff half was already adopted in 1.6.0).
+
 ### Security
+
+- PyPI/TestPyPI publishing switched to trusted publishing (short-lived OIDC
+  tokens via `pypa/gh-action-pypi-publish` with `id-token: write`), removing
+  the long-lived `PYPI_API_TOKEN`/`TESTPYPI_API_TOKEN` secrets from GitHub
+  Actions (issue #19). Requires one-time pending-publisher setup in PyPI and
+  TestPyPI project settings; tokens can be revoked once the first
+  trusted-publish succeeds.
 
 ## [1.6.0] - 2026-10-06
 

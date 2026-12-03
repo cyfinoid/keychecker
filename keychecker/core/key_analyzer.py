@@ -44,6 +44,11 @@ class SSHKeyAnalyzer:
         with open(key_path, "rb") as f:
             key_data = f.read()
 
+        if not key_data.strip():
+            raise ValueError(
+                f"File is empty: {key_path}. Please provide a valid private key file."
+            )
+
         # Try to load the private key with different formats
         private_key = None
         passphrase_protected = False
@@ -116,6 +121,9 @@ class SSHKeyAnalyzer:
                 )
 
             if "BEGIN OPENSSH PRIVATE KEY" in key_data_str:
+                reason = self._diagnose_openssh_corruption(key_data)
+                if reason:
+                    raise ValueError(reason)
                 raise ValueError(
                     "OpenSSH private key detected but couldn't parse - "
                     "may be passphrase protected or corrupted"
@@ -123,7 +131,9 @@ class SSHKeyAnalyzer:
             elif "BEGIN" in key_data_str and "PRIVATE KEY" in key_data_str:
                 raise ValueError(
                     "PEM private key detected but couldn't parse - "
-                    "may be passphrase protected or corrupted"
+                    "may be passphrase protected or corrupted. "
+                    "If the key is encrypted, try converting it with: "
+                    "ssh-keygen -p -f <keyfile> (set an empty new passphrase)"
                 )
             elif "BEGIN" in key_data_str and "PUBLIC KEY" in key_data_str:
                 raise ValueError(
@@ -132,7 +142,10 @@ class SSHKeyAnalyzer:
                 )
             else:
                 raise ValueError(
-                    "File doesn't appear to contain a recognized private key format"
+                    "File doesn't appear to contain a recognized private key "
+                    "format. Supported formats: OpenSSH, PEM (PKCS#1/PKCS#8), "
+                    "DER. If this is a public key, re-run against the "
+                    "corresponding private key file."
                 )
 
         # Extract public key
@@ -188,6 +201,38 @@ class SSHKeyAnalyzer:
         }
 
         return result
+
+    def _diagnose_openssh_corruption(self, key_data: bytes) -> Optional[str]:
+        """Explain why an OpenSSH private key failed to parse, if diagnosable.
+
+        Encrypted OpenSSH keys raise ``TypeError`` during loading and are
+        handled separately, so reaching this helper means the key body itself
+        is malformed. Returns ``None`` when no specific cause can be
+        determined (caller falls back to the generic message).
+        """
+        text = key_data.decode("utf-8", errors="ignore")
+        lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+        if len(lines) < 2:
+            return "OpenSSH private key is truncated (missing key body)"
+
+        body = "".join(lines[1:])
+        if "-----END OPENSSH PRIVATE KEY-----" in body:
+            body = body.replace("-----END OPENSSH PRIVATE KEY-----", "")
+        body = "".join(body.split())
+
+        try:
+            raw = base64.b64decode(body, validate=True)
+        except Exception:
+            return (
+                "OpenSSH private key body is not valid base64 (corrupted or modified)"
+            )
+
+        if not raw.startswith(b"openssh-key-v1\x00"):
+            return (
+                "OpenSSH private key structure is unrecognized (corrupted or modified)"
+            )
+
+        return None
 
     def _analyze_encrypted_key(self, key_data: bytes, key_path: str) -> Dict[str, Any]:
         """Analyze an encrypted private key without decrypting it."""

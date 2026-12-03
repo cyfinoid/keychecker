@@ -43,7 +43,7 @@ case "$OS" in
             pip install --require-hashes -r requirements-uv.txt
         else
             echo "⚠️  requirements-uv.txt not found, using fallback installation..."
-            pip install uv==0.12.23
+            pip install "uv>=0.13.0,<0.14.0"
         fi
         ;;
     *)

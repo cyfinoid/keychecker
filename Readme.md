@@ -35,6 +35,7 @@ _A fast CLI tool to fingerprint SSH private keys and identify which Git hosting 
 ### 📊 Output Modes
 - **Human-readable tables**: Clean, formatted output by default
 - **CSV summary**: `--csv FILE` appends one machine-readable row per key
+- **JSON summary**: `--json FILE` writes a full machine-readable JSON report
 - **Exit codes**: Automation-friendly return codes
 - **Verbose logging**: Debug and trace information
 - **Public key export**: Save derived public keys to files
@@ -160,6 +161,11 @@ Options:
   --csv FILE            Append a CSV summary row for the key: key path,
                         SHA256 fingerprint, then one "provider:username" per
                         identified account, or a single "N" if none found
+  --json FILE           Write a machine-readable JSON summary to FILE
+                        ("-" for stdout). With "-", stdout contains only
+                        JSON. Includes key analysis, validation, and
+                        organization/repository discovery results. Written
+                        only when the key parses successfully.
   --no-banner           Suppress banner output
   
   --timeout SECONDS     Per-connection timeout (default: 5)
@@ -185,6 +191,12 @@ keychecker ~/.ssh/id_rsa --validate huggingface
 
 # Validate against every supported provider and record a CSV row
 keychecker ~/.ssh/id_rsa --validate all --csv results.csv
+
+# Write a JSON report for automation (key, validation, discovery results)
+keychecker ~/.ssh/id_rsa --validate all --json report.json
+
+# Emit pure JSON on stdout for piping into other tools
+keychecker ~/.ssh/id_rsa --no-validate --json - | jq '.public_key.fingerprint_sha256'
 
 # Discover repositories with custom wordlist
 keychecker ~/.ssh/id_rsa --validate github --discovery my_repos.txt

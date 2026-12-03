@@ -84,6 +84,13 @@ class OutputFormatter:
         passphrase_status = "YES" if result["key"]["passphrase"] else "NO"
         lines.append(f"Passphrase: {passphrase_status}")
 
+        if result["key"]["passphrase"] and not result["public_key"]["key_string"]:
+            lines.append(
+                "ℹ️  Passphrase-protected key: only structural analysis was "
+                "performed. Server validation is not possible without the "
+                "passphrase."
+            )
+
         # Public key info
         if result["public_key"]["key_string"]:
             pub_key = result["public_key"]["key_string"]
@@ -345,6 +352,13 @@ class OutputFormatter:
 
         passphrase_status = "YES" if result["key"]["passphrase"] else "NO"
         lines.append(f"Passphrase: {passphrase_status}")
+
+        if result["key"]["passphrase"] and not result["public_key"]["key_string"]:
+            lines.append(
+                "ℹ️  Passphrase-protected key: only structural analysis was "
+                "performed. Server validation is not possible without the "
+                "passphrase."
+            )
 
         # Public key info
         if result["public_key"]["key_string"]:
