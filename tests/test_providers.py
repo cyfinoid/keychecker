@@ -26,7 +26,9 @@ from keychecker.plugins.dataops import DataOpsProvider
 from keychecker.plugins.framagit import FramagitProvider
 from keychecker.plugins.gitflic import GitFlicProvider
 from keychecker.plugins.gitverse import GitVerseProvider
+from keychecker.plugins.gitea import GiteaProvider
 from keychecker.plugins.gitee import GiteeProvider
+from keychecker.plugins.github import GitHubEnterpriseProvider, GitHubProvider
 from keychecker.plugins.huggingface import HuggingFaceProvider
 from keychecker.plugins.launchpad import LaunchpadProvider
 from keychecker.plugins.notabug import NotABugProvider
@@ -354,3 +356,128 @@ class TestAzureDevOpsValidateKey:
         result = await p.validate_key("key")
         assert result["authenticated"] is False
         assert result["error"] == "Authentication failed - unknown error"
+
+
+# ---------------------------------------------------------------------------
+# Org-discovery capabilities (PLAN 5.1/5.2)
+# ---------------------------------------------------------------------------
+EXPECTED_CAPABILITIES = {
+    GitHubProvider: "api",
+    GitHubEnterpriseProvider: "none",  # no github.com API on GHE instances
+    HuggingFaceProvider: "heuristic",
+    GiteaProvider: "token-required",
+    CodebergProvider: "token-required",
+    GiteeProvider: "token-required",
+    AzureDevOpsProvider: "none",
+    BitbucketProvider: "none",
+    NotABugProvider: "none",  # API disabled server-side (verified 2026-12-03)
+}
+
+
+class TestOrgDiscoveryCapabilities:
+    """Capability metadata drives the honest JSON reporting (PLAN 5.1)."""
+
+    @staticmethod
+    def _instance(cls):
+        if cls is GitHubEnterpriseProvider:
+            return cls("ghe.corp.example.com")
+        return cls()
+
+    def test_expected_capabilities(self):
+        from keychecker.plugins.registry import PROVIDER_SPECS
+
+        by_name = {spec.name: spec for spec in PROVIDER_SPECS}
+        for cls, capability in EXPECTED_CAPABILITIES.items():
+            provider = self._instance(cls)
+            assert provider.ORG_DISCOVERY_CAPABILITY == capability, cls.__name__
+            # registry mirrors the class attribute (single source of truth);
+            # GHE is a custom-TARGET class (display-name config), not a
+            # registry row — its SaaS sibling GitHubProvider is the row.
+            if provider.config.name in by_name:
+                spec = by_name[provider.config.name]
+                assert spec.org_discovery == capability, spec.name
+
+    def test_all_capabilities_are_known_values(self):
+        from keychecker.plugins.registry import PROVIDER_SPECS
+
+        valid = {"none", "api", "heuristic", "token-required"}
+        for spec in PROVIDER_SPECS:
+            assert spec.org_discovery in valid, spec.name
+
+    def test_registry_has_no_none_capability_without_reason(self):
+        # Documented "none" providers: everything except the five
+        # implemented ones (limitations recorded in the README table).
+        from keychecker.plugins.registry import PROVIDER_SPECS
+
+        implemented = {"github", "huggingface", "gitea", "codeberg", "gitee"}
+        for spec in PROVIDER_SPECS:
+            if spec.name not in implemented:
+                assert spec.org_discovery == "none", spec.name
+
+
+class TestTokenGatedOrgClients:
+    """Gitea/Forgejo-family + Gitee org API clients (PLAN 5.2)."""
+
+    @staticmethod
+    def _capture_fetch(monkeypatch, provider, payload):
+        captured: Dict[str, Any] = {}
+
+        async def fake_fetch(url, headers=None):
+            captured["url"] = url
+            captured["headers"] = headers
+            return payload
+
+        monkeypatch.setattr(provider, "_fetch_json", fake_fetch)
+        return captured
+
+    @pytest.mark.parametrize("provider_cls", [GiteaProvider, CodebergProvider])
+    async def test_gitea_family_parses_org_names(self, monkeypatch, provider_cls):
+        provider = provider_cls(api_token="tok123")
+        payload = [
+            {"id": 1, "username": "acme"},
+            {"id": 2, "login": "other"},  # API-variant fallback key
+            {"id": 3},  # no name -> skipped
+            "not-a-dict",  # skipped
+        ]
+        captured = self._capture_fetch(monkeypatch, provider, payload)
+        orgs = await provider.discover_organizations("key", "alice")
+        assert orgs == ["acme", "other"]
+        assert "/api/v1/users/alice/orgs" in captured["url"]
+        assert captured["headers"]["Authorization"] == "token tok123"
+
+    @pytest.mark.parametrize("provider_cls", [GiteaProvider, CodebergProvider])
+    async def test_no_token_returns_empty_without_api_call(
+        self, monkeypatch, provider_cls
+    ):
+        provider = provider_cls()  # no token
+
+        async def fail_fetch(url, headers=None):
+            raise AssertionError("API must not be called without a token")
+
+        monkeypatch.setattr(provider, "_fetch_json", fail_fetch)
+        assert await provider.discover_organizations("key", "alice") == []
+
+    @pytest.mark.parametrize("provider_cls", [GiteaProvider, CodebergProvider])
+    async def test_non_list_payload_is_ignored(self, monkeypatch, provider_cls):
+        provider = provider_cls(api_token="tok123")
+        self._capture_fetch(monkeypatch, provider, {"message": "error"})
+        assert await provider.discover_organizations("key", "alice") == []
+
+    async def test_gitee_parses_logins_and_sends_bearer(self, monkeypatch):
+        provider = GiteeProvider(api_token="tok456")
+        captured = self._capture_fetch(
+            monkeypatch, provider, [{"login": "acme"}, {"id": 2}]
+        )
+        orgs = await provider.discover_organizations("key", "alice")
+        assert orgs == ["acme"]
+        assert "/api/v5/users/alice/orgs" in captured["url"]
+        assert captured["headers"]["Authorization"] == "Bearer tok456"
+
+    async def test_gitee_no_token_returns_empty(self, monkeypatch):
+        provider = GiteeProvider()
+
+        async def fail_fetch(url, headers=None):
+            raise AssertionError("API must not be called without a token")
+
+        monkeypatch.setattr(provider, "_fetch_json", fail_fetch)
+        assert await provider.discover_organizations("key", "alice") == []

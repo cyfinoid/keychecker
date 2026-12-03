@@ -14,13 +14,20 @@ class CodebergProvider(BaseGitProvider):
     """Codeberg provider implementation."""
 
     def __init__(
-        self, timeout: int = 5, concurrency: int = 10, show_progress: bool = True
+        self,
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+        api_token: Optional[str] = None,
     ):
         """Initialize Codeberg provider."""
         config = ServerConfig(
             name="codeberg", hostname="codeberg.org", port=22, username="git"
         )
         super().__init__(config, timeout, concurrency, show_progress)
+        self.api_token = api_token
+
+    ORG_DISCOVERY_CAPABILITY = "token-required"
 
     def _match_success(
         self, output: str, output_lower: str
@@ -43,12 +50,16 @@ class CodebergProvider(BaseGitProvider):
         self, private_key_path: str, username: str
     ) -> List[str]:
         """
-        Discover Codeberg organizations.
+        Discover Codeberg organizations via the Forgejo v1 API (PLAN 5.2).
 
-        TODO: Implement Codeberg organization discovery.
+        Requires a token (``--codeberg-token`` / ``CODEBERG_TOKEN``): the
+        endpoint returns 401 without credentials (verified 2026-12-03).
         """
-        # Placeholder - return empty list for now
-        return []
+        if not self.api_token:
+            return []
+        return await self._fetch_gitea_family_orgs(
+            "https://codeberg.org", username, self.api_token
+        )
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str

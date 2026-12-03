@@ -15,13 +15,48 @@ class GiteeProvider(BaseGitProvider):
     """Gitee provider implementation."""
 
     def __init__(
-        self, timeout: int = 5, concurrency: int = 10, show_progress: bool = True
+        self,
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+        api_token: Optional[str] = None,
     ):
         """Initialize Gitee provider."""
         config = ServerConfig(
             name="gitee", hostname="gitee.com", port=22, username="git"
         )
         super().__init__(config, timeout, concurrency, show_progress)
+        self.api_token = api_token
+
+    ORG_DISCOVERY_CAPABILITY = "token-required"
+
+    async def discover_organizations(
+        self, private_key_path: str, username: str
+    ) -> List[str]:
+        """
+        Discover Gitee organizations via the v5 API (PLAN 5.2).
+
+        Requires a token (``--gitee-token`` / ``GITEE_TOKEN``); sent as a
+        Bearer header. Endpoint shape per Gitee v5 API docs
+        (``GET /api/v5/users/{username}/orgs``) — live probe returned 404
+        for guessed usernames, so re-verify against the official docs when
+        possible (lookup-table rule). Org objects carry ``login``.
+        """
+        if not self.api_token:
+            return []
+        url = f"https://gitee.com/api/v5/users/{username}/orgs"
+        data = await self._fetch_json(
+            url, headers={"Authorization": f"Bearer {self.api_token}"}
+        )
+        if not isinstance(data, list):
+            return []
+        names: List[str] = []
+        for org in data:
+            if isinstance(org, dict):
+                name = org.get("login") or org.get("username")
+                if name:
+                    names.append(name)
+        return names
 
     def _match_success(
         self, output: str, output_lower: str
@@ -40,16 +75,6 @@ class GiteeProvider(BaseGitProvider):
                 update["username"] = username
             return update
         return None
-
-    async def discover_organizations(
-        self, private_key_path: str, username: str
-    ) -> List[str]:
-        """
-        Discover Gitee organizations.
-
-        TODO: Implement Gitee organization discovery.
-        """
-        return []
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str

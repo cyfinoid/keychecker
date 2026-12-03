@@ -34,6 +34,8 @@ class GitHubProvider(BaseGitProvider):
         self.api_base_url: str = "https://api.github.com"
         self._session: Optional[aiohttp.ClientSession] = None
 
+    ORG_DISCOVERY_CAPABILITY = "api"
+
     def _match_success(
         self, output: str, output_lower: str
     ) -> Optional[Dict[str, Any]]:
@@ -135,6 +137,8 @@ class GitHubProvider(BaseGitProvider):
                     "organizations": [],
                     "manual_organizations": [],
                     "discovery_method": None,
+                    "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
+                    "org_discovery_note": None,
                     "api_available": api_available,
                     "api_token_provided": api_token_provided,
                     "error": "Could not identify username from key validation",
@@ -172,6 +176,8 @@ class GitHubProvider(BaseGitProvider):
                 "organizations": organizations,
                 "manual_organizations": list(manual_orgs),
                 "discovery_method": discovery_method,
+                "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
+                "org_discovery_note": None,
                 "api_available": api_available,
                 "api_token_provided": api_token_provided,
                 "error": None,
@@ -184,6 +190,8 @@ class GitHubProvider(BaseGitProvider):
                 "organizations": [],
                 "manual_organizations": list(manual_orgs),
                 "discovery_method": None,
+                "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
+                "org_discovery_note": None,
                 "api_available": api_available,
                 "api_token_provided": api_token_provided,
                 "error": str(e),
@@ -259,6 +267,11 @@ class GitHubEnterpriseProvider(GitHubProvider):
     ``--org`` entries and repository access is tested with ``git ls-remote``
     against the instance host, never against github.com.
     """
+
+    # github.com's org API does not exist on arbitrary GHE instances and
+    # tokens are force-cleared — never report the inherited "api" capability
+    # (PLAN 5.1 fresh-eyes finding: honest capability metadata).
+    ORG_DISCOVERY_CAPABILITY = "none"
 
     def __init__(
         self,

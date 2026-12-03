@@ -52,11 +52,21 @@ class ProviderSpec:
     login_user: str = "git"  # SSH login account (documentation)
     default: bool = False  # member of the default six (--validate default)
     username_extraction: bool = False  # banner reveals the account name
+    # Sourced from the provider class single-source rule and kept honest by
+    # tests/test_providers.py::TestOrgDiscoveryCapabilities (mirrors the
+    # class attributes; update both together).
+    # "api" | "heuristic" | "token-required" | "none"
+    org_discovery: str = "none"
 
 
 PROVIDER_SPECS: List[ProviderSpec] = [
     ProviderSpec(
-        "github", GitHubProvider, "github.com", default=True, username_extraction=True
+        "github",
+        GitHubProvider,
+        "github.com",
+        default=True,
+        username_extraction=True,
+        org_discovery="api",
     ),
     ProviderSpec(
         "gitlab", GitLabProvider, "gitlab.com", default=True, username_extraction=True
@@ -68,9 +78,15 @@ PROVIDER_SPECS: List[ProviderSpec] = [
         "codeberg.org",
         default=True,
         username_extraction=True,
+        org_discovery="token-required",
     ),
     ProviderSpec(
-        "gitea", GiteaProvider, "gitea.com", default=True, username_extraction=True
+        "gitea",
+        GiteaProvider,
+        "gitea.com",
+        default=True,
+        username_extraction=True,
+        org_discovery="token-required",
     ),
     ProviderSpec(
         "huggingface",
@@ -78,6 +94,7 @@ PROVIDER_SPECS: List[ProviderSpec] = [
         "hf.co",
         default=True,
         username_extraction=True,
+        org_discovery="heuristic",
     ),
     ProviderSpec("dataops", DataOpsProvider, "app.dataops.live"),
     ProviderSpec(
@@ -95,7 +112,13 @@ PROVIDER_SPECS: List[ProviderSpec] = [
     ),
     ProviderSpec("gitverse", GitVerseProvider, "gitverse.ru"),
     ProviderSpec("launchpad", LaunchpadProvider, "git.launchpad.net"),
-    ProviderSpec("gitee", GiteeProvider, "gitee.com", username_extraction=True),
+    ProviderSpec(
+        "gitee",
+        GiteeProvider,
+        "gitee.com",
+        username_extraction=True,
+        org_discovery="token-required",
+    ),
     ProviderSpec("coding", CodingProvider, "e.coding.net"),
     ProviderSpec(
         "codeup", CodeupProvider, "codeup.aliyun.com", username_extraction=True

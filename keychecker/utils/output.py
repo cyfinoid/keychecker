@@ -288,6 +288,12 @@ class OutputFormatter:
                 f"{discovery_method.split('+', 1)[1]}"
             )
 
+        # Honest why-not reporting (PLAN 5.1/5.3) — surfaced to CLI users,
+        # not just --json consumers.
+        org_note = org_discovery_results.get("org_discovery_note")
+        if org_note:
+            lines.append(f"⚠️  {org_note}")
+
         return "\n".join(lines)
 
     def _format_single_validation_result_human_readable(

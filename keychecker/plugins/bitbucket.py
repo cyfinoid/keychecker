@@ -4,7 +4,7 @@ Bitbucket-specific provider plugin for KeyChecker.
 TODO: Implement Bitbucket-specific functionality.
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 
 from .base import BaseGitProvider, ServerConfig, build_repo_url
 
@@ -21,6 +21,10 @@ class BitbucketProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
+    # TODO-stub removed: capability metadata (PLAN 5.1) replaces
+    # silent empty org discovery. Base default returns [].
+    ORG_DISCOVERY_CAPABILITY = "none"
+
     def _match_success(
         self, output: str, output_lower: str
     ) -> Optional[Dict[str, Any]]:
@@ -28,17 +32,6 @@ class BitbucketProvider(BaseGitProvider):
         if "authenticated via ssh key" in output_lower:
             return {"authenticated": True}
         return None
-
-    async def discover_organizations(
-        self, private_key_path: str, username: str
-    ) -> List[str]:
-        """
-        Discover Bitbucket workspaces/teams.
-
-        TODO: Implement Bitbucket workspace discovery.
-        """
-        # Placeholder - return empty list for now
-        return []
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str

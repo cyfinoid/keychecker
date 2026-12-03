@@ -5,7 +5,7 @@ SourceHut is a minimalist open source forge with Git and Mercurial hosting.
 SSH host: git.sr.ht (user: git)
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 import re
 
 from .base import BaseGitProvider, ServerConfig, build_repo_url
@@ -23,6 +23,10 @@ class SourceHutProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
+    # TODO-stub removed: capability metadata (PLAN 5.1) replaces
+    # silent empty org discovery. Base default returns [].
+    ORG_DISCOVERY_CAPABILITY = "none"
+
     def _match_success(
         self, output: str, output_lower: str
     ) -> Optional[Dict[str, Any]]:
@@ -39,16 +43,6 @@ class SourceHutProvider(BaseGitProvider):
                 update["username"] = username
             return update
         return None
-
-    async def discover_organizations(
-        self, private_key_path: str, username: str
-    ) -> List[str]:
-        """
-        Discover SourceHut organizations/namespaces.
-
-        TODO: Implement SourceHut organization discovery.
-        """
-        return []
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str

@@ -20,6 +20,10 @@ from keychecker.utils.output import OutputFormatter
 class FakeProvider(BaseGitProvider):
     """Concrete provider with fully controllable discovery behaviour."""
 
+    # Simulates a provider with working auto-discovery (base skips the
+    # discover_organizations call for capability "none" — PLAN 5.1).
+    ORG_DISCOVERY_CAPABILITY = "heuristic"
+
     def __init__(self, username="alice", discovered=None, accessible=None, **kwargs):
         super().__init__(
             ServerConfig(name="fake", hostname="fake.example.com"),
@@ -452,3 +456,52 @@ class TestParallelValidation:
         assert results["github"]["reachable"] is True
         assert results["gitlab"]["reachable"] is False
         assert "kaboom" in results["gitlab"]["error"]
+
+
+class TestOrgCapabilityReporting:
+    """PLAN 5.1/5.3: honest JSON reporting replaces silent empty lists."""
+
+    def _provider(self, capability, **kwargs):
+        provider = FakeProvider(**kwargs)
+        provider.ORG_DISCOVERY_CAPABILITY = capability
+        return provider
+
+    def test_none_capability_skips_discovery_and_reports(self):
+        provider = self._provider("none", username="alice", discovered=["x"])
+
+        async def fail_discover(_path, _username):
+            raise AssertionError("discover_organizations must not be called")
+
+        provider.discover_organizations = fail_discover
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["organizations"] == []
+        assert result["org_discovery_capability"] == "none"
+        assert "not supported" in result["org_discovery_note"]
+        assert result["error"] is None
+
+    def test_token_required_without_token_reports_note(self):
+        provider = self._provider("token-required", username="alice")
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["organizations"] == []
+        assert "requires an API token" in result["org_discovery_note"]
+
+    def test_manual_orgs_still_merged_for_none_capability(self):
+        provider = self._provider("none", username="alice")
+        result = asyncio.run(
+            provider.discover_organizations_only("k", manual_orgs=["acme"])
+        )
+        assert result["organizations"] == ["acme"]
+        assert result["discovery_method"] == "manual"
+        assert result["org_discovery_note"] is not None
+
+    def test_capability_key_present_on_error_path(self):
+        provider = self._provider("none", username=None)
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["org_discovery_capability"] == "none"
+        assert result["error"]  # could not identify username
+
+    def test_heuristic_capability_runs_discovery(self):
+        provider = self._provider("heuristic", username="alice", discovered=["autoorg"])
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["organizations"] == ["autoorg"]
+        assert result["org_discovery_note"] is None

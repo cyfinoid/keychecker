@@ -329,6 +329,27 @@ Exit codes:
             "(or set GITHUB_TOKEN env var)"
         ),
     )
+    parser.add_argument(
+        "--gitea-token",
+        help=(
+            "Gitea.com API token for organization discovery — required "
+            "(endpoint returns 401 without it); or set GITEA_TOKEN env var"
+        ),
+    )
+    parser.add_argument(
+        "--codeberg-token",
+        help=(
+            "Codeberg API token for organization discovery — required "
+            "(endpoint returns 401 without it); or set CODEBERG_TOKEN env var"
+        ),
+    )
+    parser.add_argument(
+        "--gitee-token",
+        help=(
+            "Gitee API token for organization discovery — required; "
+            "or set GITEE_TOKEN env var"
+        ),
+    )
 
     parser.add_argument(
         "--no-progress",
@@ -389,8 +410,13 @@ Exit codes:
 
 async def run_analysis(args: Any) -> int:
     """Run the key analysis with the given arguments."""
-    # Get GitHub token from CLI arg or environment
+    # Get API tokens from CLI args or environment
     github_token = args.github_token or os.environ.get("GITHUB_TOKEN")
+    gitea_token = getattr(args, "gitea_token", None) or os.environ.get("GITEA_TOKEN")
+    codeberg_token = getattr(args, "codeberg_token", None) or os.environ.get(
+        "CODEBERG_TOKEN"
+    )
+    gitee_token = getattr(args, "gitee_token", None) or os.environ.get("GITEE_TOKEN")
 
     # Initialize components
     analyzer = SSHKeyAnalyzer()
@@ -398,6 +424,9 @@ async def run_analysis(args: Any) -> int:
         timeout=args.timeout,
         concurrency=args.concurrency,
         github_token=github_token,
+        gitea_token=gitea_token,
+        codeberg_token=codeberg_token,
+        gitee_token=gitee_token,
         show_progress=not args.no_progress,
     )
 
@@ -428,7 +457,11 @@ async def run_analysis(args: Any) -> int:
     json_stdout = bool(args.json) and args.json == "-"
 
     # JSON document assembled as the run progresses; written at the end.
+    # schema_version: bumped on any breaking change to this document's
+    # structure (PLAN 5.5). v1: initial versioned contract — consumers
+    # should key automation off this, not keychecker_version.
     json_doc: Dict[str, Any] = {
+        "schema_version": 1,
         "keychecker_version": __version__,
         "input": None,
         "key": None,

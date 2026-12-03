@@ -5,8 +5,6 @@ Assembla is a source code hosting and collaboration platform.
 SSH host: git.assembla.com (user: Git)
 """
 
-from typing import List
-
 from .base import BaseGitProvider, ServerConfig, build_repo_url
 
 
@@ -22,20 +20,14 @@ class AssemblaProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
+    # TODO-stub removed: capability metadata (PLAN 5.1) replaces
+    # silent empty org discovery. Base default returns [].
+    ORG_DISCOVERY_CAPABILITY = "none"
+
     # Banner fragment for successful authentication (shared
     # validate_key decision tree; username extracted from the banner
     # when the server includes one).
     _SUCCESS_PATTERNS = ["successfully authenticated"]
-
-    async def discover_organizations(
-        self, private_key_path: str, username: str
-    ) -> List[str]:
-        """
-        Discover Assembla organizations.
-
-        TODO: Implement Assembla organization discovery.
-        """
-        return []
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str

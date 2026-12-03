@@ -73,6 +73,7 @@ class TestJsonEndToEnd:
 
         doc = json.loads(out.read_text())
         assert doc["keychecker_version"] == __version__
+        assert doc["schema_version"] == 1  # PLAN 5.5: versioned JSON contract
         assert doc["input"] == ed25519_key_file
         assert doc["key"]["type"] == "ed25519"
         assert doc["key"]["passphrase"] is False

@@ -35,25 +35,33 @@ class ServerValidator:
         concurrency: int = 10,
         github_token: Optional[str] = None,
         show_progress: bool = True,
+        gitea_token: Optional[str] = None,
+        codeberg_token: Optional[str] = None,
+        gitee_token: Optional[str] = None,
     ):
         self.timeout = timeout
         self.concurrency = concurrency
 
         # Built-in providers come from the plugin registry (single source of
         # truth, PLAN 4.1); every provider shares the same constructor
-        # signature apart from GitHub's optional API token.
+        # signature apart from the org-API tokens.
         self.providers = {
             name: cls(
                 timeout=timeout, concurrency=concurrency, show_progress=show_progress
             )
             for name, cls in provider_classes().items()
         }
-        # GitHub API organization discovery accepts an optional token.
-        # (TODO(Phase 5): token handling becomes registry capability
-        # metadata; this special case disappears.)
-        github_provider = self.providers.get("github")
-        if github_provider is not None:
-            github_provider.api_token = github_token
+        # Org-API tokens (PLAN 5.2). GitHub: optional, improves api.github.com
+        # rate limits. Gitea/Codeberg/Gitee: REQUIRED for their org endpoints
+        # (401 without credentials — verified 2026-12-03).
+        for provider_name, token in (
+            ("github", github_token),
+            ("gitea", gitea_token),
+            ("codeberg", codeberg_token),
+            ("gitee", gitee_token),
+        ):
+            if token and provider_name in self.providers:
+                self.providers[provider_name].api_token = token
 
     def add_custom_servers(
         self,

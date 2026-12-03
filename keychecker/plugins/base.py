@@ -120,6 +120,33 @@ class BaseGitProvider(ABC):
         self.show_progress = show_progress
         self._progress_enabled = show_progress
 
+    # Organization-discovery capability (PLAN 5.1) — drives honest JSON
+    # reporting instead of silent empty lists:
+    #   "api"            public API, works without credentials (GitHub)
+    #   "heuristic"      probe-based guessing (Hugging Face)
+    #   "token-required" API endpoint exists but needs a token
+    #                    (Gitea/Forgejo family, Gitee)
+    #   "none"           not available (documented limitation)
+    ORG_DISCOVERY_CAPABILITY: ClassVar[str] = "none"
+
+    def _auto_discovery_blocker(self) -> Optional[str]:
+        """
+        Return a human-readable reason auto-discovery must not run, or
+        ``None`` when it may proceed. Shared by ``discover_organizations_only``
+        and ``discover_repositories`` so both paths honor the capability gate.
+        """
+        capability = self.ORG_DISCOVERY_CAPABILITY
+        if capability == "none":
+            return (
+                f"Automatic organization discovery is not supported "
+                f"by {self.config.name}"
+            )
+        if capability == "token-required" and not getattr(self, "api_token", None):
+            return (
+                f"{self.config.name} requires an API token for organization discovery"
+            )
+        return None
+
     def _match_success(
         self, output: str, output_lower: str
     ) -> Optional[Dict[str, Any]]:
@@ -246,21 +273,73 @@ class BaseGitProvider(ABC):
 
         return organizations
 
-    @abstractmethod
     async def discover_organizations(
         self, private_key_path: str, username: str
     ) -> List[str]:
         """
-        Discover organizations the user belongs to.
+        Discover organizations the user belongs to (base default: none).
 
-        Args:
-            private_key_path: Path to SSH private key
-            username: Username to discover organizations for
-
-        Returns:
-            List of organization names
+        Providers with a real capability ("api" / "heuristic" /
+        "token-required" via ``ORG_DISCOVERY_CAPABILITY``) override this.
+        Auto-discovery is skipped entirely for capability ``"none"`` and
+        for ``"token-required"`` without a token — see
+        ``discover_organizations_only`` for the honest JSON reporting.
         """
-        pass
+        return []
+
+    async def _fetch_json(
+        self, url: str, headers: Optional[Dict[str, str]] = None
+    ) -> Any:
+        """
+        GET ``url`` and return the parsed JSON body (shared API helper).
+
+        Returns ``None`` for 404 (resource absent) and for request failures —
+        callers treat that as "nothing discoverable", mirroring the GitHub
+        provider's existing API error handling. Any other non-200 response
+        raises ``RuntimeError`` (surfaces as an error upstream or is caught
+        by the caller's fallback logic).
+        """
+        import aiohttp  # deferred: only imported when an API call is made
+
+        try:
+            timeout = aiohttp.ClientTimeout(total=self.timeout)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(url, headers=headers) as response:
+                    if response.status == 200:
+                        return await response.json()
+                    if response.status == 404:
+                        return None
+                    raise RuntimeError(f"API returned HTTP {response.status}")
+        except RuntimeError:
+            raise
+        except Exception:
+            # Network/parse failures behave like "nothing discoverable".
+            return None
+
+    async def _fetch_gitea_family_orgs(
+        self, api_base: str, username: str, token: str
+    ) -> List[str]:
+        """
+        List org memberships via the Gitea/Forgejo v1 API (PLAN 5.2).
+
+        Endpoint: ``GET {api_base}/api/v1/users/{username}/orgs`` — verified
+        2026-12-03 against gitea.com and codeberg.org: route exists but
+        returns 401 without credentials, so this helper is only called when
+        a token is supplied (``Authorization: token <token>``). Org names
+        come from the ``username`` field of each object (``login`` accepted
+        as a fallback for API variants).
+        """
+        url = f"{api_base}/api/v1/users/{username}/orgs"
+        data = await self._fetch_json(url, headers={"Authorization": f"token {token}"})
+        if not isinstance(data, list):
+            return []
+        names: List[str] = []
+        for org in data:
+            if isinstance(org, dict):
+                name = org.get("username") or org.get("login")
+                if name:
+                    names.append(name)
+        return names
 
     @staticmethod
     def _merge_orgs(manual_orgs: List[str], discovered_orgs: List[str]) -> List[str]:
@@ -321,21 +400,34 @@ class BaseGitProvider(ABC):
                     "organizations": [],
                     "manual_organizations": [],
                     "discovery_method": None,
+                    "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
+                    "org_discovery_note": None,
                     "error": "Could not identify username from key validation",
                 }
 
-            # Step 2: Discover organizations (unless disabled) and merge with manual
+            # Step 2: Discover organizations (unless disabled) and merge with
+            # manual. Auto-discovery runs only when the provider actually has
+            # a capability — otherwise the JSON carries an honest note
+            # instead of a silent empty list (PLAN 5.1/5.3).
             discovered: List[str] = []
+            org_note: Optional[str] = None
+            ran_auto = False
             if discover_via_api and username:
-                discovered = await self.discover_organizations(
-                    private_key_path, username
-                )
+                blocker = self._auto_discovery_blocker()
+                if blocker is not None:
+                    org_note = blocker
+                else:
+                    discovered = await self.discover_organizations(
+                        private_key_path, username
+                    )
+                    ran_auto = True
             organizations = self._merge_orgs(manual_orgs, discovered)
 
             # Determine discovery method (this will be overridden by specific
-            # providers to distinguish api vs heuristic)
+            # providers to distinguish api vs heuristic). The heuristic label
+            # only applies when auto-discovery actually ran.
             discovery_method = self._org_discovery_method(
-                "heuristic", manual_orgs, discover_via_api
+                "heuristic" if ran_auto else None, manual_orgs, discover_via_api
             )
 
             return {
@@ -344,6 +436,8 @@ class BaseGitProvider(ABC):
                 "organizations": organizations,
                 "manual_organizations": list(manual_orgs),
                 "discovery_method": discovery_method,
+                "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
+                "org_discovery_note": org_note,
                 "error": None,
             }
 
@@ -354,6 +448,8 @@ class BaseGitProvider(ABC):
                 "organizations": [],
                 "manual_organizations": list(manual_orgs),
                 "discovery_method": None,
+                "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
+                "org_discovery_note": None,
                 "error": str(e),
             }
 
@@ -429,7 +525,7 @@ class BaseGitProvider(ABC):
 
             # Step 2: Discover organizations (unless disabled) and merge with manual
             discovered: List[str] = []
-            if discover_via_api and username:
+            if discover_via_api and username and self._auto_discovery_blocker() is None:
                 discovered = await self.discover_organizations(
                     private_key_path, username
                 )

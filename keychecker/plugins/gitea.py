@@ -17,13 +17,20 @@ class GiteaProvider(BaseGitProvider):
     """Gitea provider implementation."""
 
     def __init__(
-        self, timeout: int = 5, concurrency: int = 10, show_progress: bool = True
+        self,
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+        api_token: Optional[str] = None,
     ):
         """Initialize Gitea provider."""
         config = ServerConfig(
             name="gitea", hostname="gitea.com", port=22, username="git"
         )
         super().__init__(config, timeout, concurrency, show_progress)
+        self.api_token = api_token
+
+    ORG_DISCOVERY_CAPABILITY = "token-required"
 
     def _match_success(
         self, output: str, output_lower: str
@@ -46,12 +53,18 @@ class GiteaProvider(BaseGitProvider):
         self, private_key_path: str, username: str
     ) -> List[str]:
         """
-        Discover Gitea organizations.
+        Discover Gitea.com organizations via the v1 API (PLAN 5.2).
 
-        TODO: Implement Gitea organization discovery.
+        Requires a token (``--gitea-token`` / ``GITEA_TOKEN``): the endpoint
+        returns 401 without credentials (verified 2026-12-03). Without a
+        token this returns [] and the JSON carries an honest
+        ``org_discovery_note`` instead.
         """
-        # Placeholder - return empty list for now
-        return []
+        if not self.api_token:
+            return []
+        return await self._fetch_gitea_family_orgs(
+            "https://gitea.com", username, self.api_token
+        )
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str

@@ -23,6 +23,8 @@ class HuggingFaceProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
+    ORG_DISCOVERY_CAPABILITY = "heuristic"
+
     def _match_success(
         self, output: str, output_lower: str
     ) -> Optional[Dict[str, Any]]:
