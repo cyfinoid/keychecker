@@ -505,3 +505,168 @@ class TestOrgCapabilityReporting:
         result = asyncio.run(provider.discover_organizations_only("k"))
         assert result["organizations"] == ["autoorg"]
         assert result["org_discovery_note"] is None
+
+
+class _FakeResponse:
+    """Minimal aiohttp response stand-in for the org API."""
+
+    def __init__(self, status, headers=None, payload=None):
+        self.status = status
+        self.headers = headers or {}
+        self._payload = payload if payload is not None else []
+
+    async def json(self):
+        return self._payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _FakeSession:
+    """Replays canned responses in order (last one repeats)."""
+
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = 0
+
+    def get(self, url, headers=None):
+        resp = self._responses[min(self.calls, len(self._responses) - 1)]
+        self.calls += 1
+        return resp
+
+
+class TestGitHubRateLimits:
+    """PLAN 6.1: bounded wait-and-retry, honest rate_limited reporting."""
+
+    def _provider(self, responses):
+        # Direct instance: the _github() helper stubs the very method under
+        # test; here we exercise the real API path against a fake session.
+        provider = GitHubProvider(show_progress=False)
+        provider._session = _FakeSession(responses)
+        sleeps: list = []
+        provider._sleeps = sleeps
+        return provider, sleeps
+
+    async def _call(self, provider, monkeypatch, sleeps):
+        async def fake_sleep(seconds):
+            sleeps.append(seconds)  # no inner await: patched name would recurse
+
+        monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+        return await provider._get_user_organizations_via_api("alice")
+
+    async def test_success_parses_orgs(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [_FakeResponse(200, payload=[{"login": "acme"}])]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == ["acme"]
+        assert provider.rate_limited is False
+        assert sleeps == []
+
+    async def test_404_is_not_rate_limit(self, monkeypatch):
+        provider, sleeps = self._provider([_FakeResponse(404)])
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is False
+
+    async def test_rate_limit_with_retry_after_then_success(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(429, headers={"Retry-After": "7"}),
+                _FakeResponse(200, payload=[{"login": "acme"}]),
+            ]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == ["acme"]
+        assert provider.rate_limited is False
+        assert sleeps == [7.0]
+
+    async def test_rate_limit_without_headers_gives_up(self, monkeypatch):
+        provider, sleeps = self._provider([_FakeResponse(429)])
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is True
+        assert sleeps == []
+
+    async def test_second_rate_limit_gives_up(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [_FakeResponse(429, headers={"Retry-After": "1"})]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is True
+        assert len(sleeps) == 1  # exactly one bounded retry
+
+    async def test_retry_after_capped_at_60s(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(403, headers={"Retry-After": "9999"}),
+                _FakeResponse(200),
+            ]
+        )
+        await self._call(provider, monkeypatch, sleeps)
+        assert sleeps == [60.0]
+
+    async def test_reset_header_capped_at_60s(self, monkeypatch):
+        import time as time_mod
+
+        far_future = time_mod.time() + 9999
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(429, headers={"X-RateLimit-Reset": str(far_future)}),
+                _FakeResponse(200),
+            ]
+        )
+        await self._call(provider, monkeypatch, sleeps)
+        assert sleeps == [60.0]
+
+    async def test_negative_and_garbage_headers_skipped(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(429, headers={"Retry-After": "-5"}),
+                _FakeResponse(429, headers={"Retry-After": "not-a-number"}),
+            ]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        # garbage second header still allows the bounded retry (attempt
+        # consumed on branch entry); no wait scheduled for either
+        assert orgs == []
+        assert provider.rate_limited is True
+        assert sleeps == []
+
+    async def test_ratelimit_reset_header_used(self, monkeypatch):
+        import time as time_mod
+
+        future = time_mod.time() + 30
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(403, headers={"X-RateLimit-Reset": str(future)}),
+                _FakeResponse(200),
+            ]
+        )
+        await self._call(provider, monkeypatch, sleeps)
+        assert 0 < sleeps[0] <= 30
+
+    async def test_other_error_is_not_rate_limit(self, monkeypatch):
+        provider, sleeps = self._provider([_FakeResponse(500)])
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is False
+
+    def test_rate_limit_surfaces_in_org_discovery_json(self, monkeypatch):
+        provider = _github(api_orgs=None)
+
+        async def limited_api(_username):
+            # Mirror what the real method does when still rate-limited after
+            # its one bounded retry.
+            provider.rate_limited = True
+            return []
+
+        provider._get_user_organizations_via_api = limited_api
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["rate_limited"] is True
+        assert "rate limited" in result["org_discovery_note"]
+        assert "--github-token" in result["org_discovery_note"]

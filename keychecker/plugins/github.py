@@ -2,7 +2,9 @@
 GitHub-specific provider plugin for KeyChecker.
 """
 
+import asyncio
 import re
+import time
 from typing import Dict, Any, List, Optional
 
 import aiohttp
@@ -33,6 +35,9 @@ class GitHubProvider(BaseGitProvider):
         self.api_token = api_token
         self.api_base_url: str = "https://api.github.com"
         self._session: Optional[aiohttp.ClientSession] = None
+        # Set by _get_user_organizations_via_api when GitHub rate-limits the
+        # request even after the one bounded retry (PLAN 6.1).
+        self.rate_limited = False
 
     ORG_DISCOVERY_CAPABILITY = "api"
 
@@ -77,12 +82,12 @@ class GitHubProvider(BaseGitProvider):
         """
         Get user's public organizations via GitHub API.
 
-        Args:
-            username: GitHub username
-
-        Returns:
-            List of organization names
+        Rate-limit aware (PLAN 6.1): on 403/429, waits once per the
+        ``Retry-After`` / ``X-RateLimit-Reset`` headers (bounded at 60s)
+        and retries; a second hit gives up and flags ``self.rate_limited``
+        so callers can report honest, possibly-incomplete results.
         """
+        self.rate_limited = False
         url = f"{self.api_base_url}/users/{username}/orgs"
         headers = {
             "Accept": "application/vnd.github.v3+json",
@@ -92,25 +97,69 @@ class GitHubProvider(BaseGitProvider):
         if self.api_token:
             headers["Authorization"] = f"token {self.api_token}"
 
-        try:
-            if not self._session:
-                timeout = aiohttp.ClientTimeout(total=self.timeout)
-                self._session = aiohttp.ClientSession(timeout=timeout)
+        attempt = 0
+        limited_seen = False
+        while True:
+            try:
+                if not self._session:
+                    timeout = aiohttp.ClientTimeout(total=self.timeout)
+                    self._session = aiohttp.ClientSession(timeout=timeout)
 
-            async with self._session.get(url, headers=headers) as response:
-                if response.status == 200:
-                    orgs_data = await response.json()
-                    return [org["login"] for org in orgs_data if "login" in org]
-                elif response.status == 404:
-                    # User not found or organizations not public
-                    return []
-                else:
-                    # Other error, fall back to heuristic
-                    return []
+                async with self._session.get(url, headers=headers) as response:
+                    if response.status == 200:
+                        orgs_data = await response.json()
+                        return [org["login"] for org in orgs_data if "login" in org]
+                    elif response.status == 404:
+                        # User not found or organizations not public
+                        return []
+                    elif response.status in (403, 429) and attempt == 0:
+                        # Consume the single retry regardless of header
+                        # availability — a 429 without usable headers must
+                        # fall through to the honest rate_limited result on
+                        # the next pass, not spin forever.
+                        attempt += 1
+                        limited_seen = True
+                        wait = self._rate_limit_wait(response.headers)
+                        if wait is not None:
+                            await asyncio.sleep(wait)
+                            continue
+                    else:
+                        # Other error, or still rate-limited after the retry
+                        self.rate_limited = response.status in (403, 429)
+                        return []
 
-        except Exception:
-            # Network error or other issue, fall back to heuristic
-            return []
+            except Exception:
+                # Network error or other issue — keep the rate-limit signal
+                # if one was observed before the failure (fresh-eyes: the
+                # retry request itself can fail on a broken network).
+                self.rate_limited = limited_seen
+                return []
+
+    _RATE_LIMIT_MAX_WAIT_SECONDS = 60.0
+
+    @staticmethod
+    def _rate_limit_wait(headers: Any) -> Optional[float]:
+        """
+        Seconds to wait before one bounded retry, read from ``Retry-After``
+        (seconds) or ``X-RateLimit-Reset`` (epoch seconds); ``None`` when
+        neither header is usable. The wait is capped at 60s.
+        """
+        retry_after = headers.get("Retry-After")
+        if retry_after:
+            try:
+                wait = float(retry_after)
+                if wait >= 0:
+                    return min(wait, GitHubProvider._RATE_LIMIT_MAX_WAIT_SECONDS)
+            except ValueError:
+                pass
+        reset = headers.get("X-RateLimit-Reset")
+        if reset:
+            try:
+                wait = max(0.0, float(reset) - time.time())
+                return min(wait, GitHubProvider._RATE_LIMIT_MAX_WAIT_SECONDS)
+            except ValueError:
+                pass
+        return None
 
     async def discover_organizations_only(
         self,
@@ -170,6 +219,14 @@ class GitHubProvider(BaseGitProvider):
                 base_method, manual_orgs, discover_via_api
             )
 
+            rate_note = None
+            if self.rate_limited:
+                rate_note = (
+                    "GitHub API rate limited or forbidden — organization "
+                    "results may be incomplete; provide --github-token or "
+                    "retry later"
+                )
+
             return {
                 "server": self.config.name,
                 "username": username,
@@ -177,7 +234,8 @@ class GitHubProvider(BaseGitProvider):
                 "manual_organizations": list(manual_orgs),
                 "discovery_method": discovery_method,
                 "org_discovery_capability": self.ORG_DISCOVERY_CAPABILITY,
-                "org_discovery_note": None,
+                "org_discovery_note": rate_note,
+                "rate_limited": self.rate_limited,
                 "api_available": api_available,
                 "api_token_provided": api_token_provided,
                 "error": None,
