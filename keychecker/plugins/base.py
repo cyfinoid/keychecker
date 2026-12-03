@@ -447,7 +447,10 @@ class BaseGitProvider(ABC):
             )
 
             return (
-                proc.returncode or -1,
+                # NOTE: `or -1` here would coerce a legitimate exit 0 into
+                # the failure sentinel — guard only against None (process
+                # somehow not finished after communicate()).
+                proc.returncode if proc.returncode is not None else -1,
                 stdout.decode("utf-8", errors="ignore"),
                 stderr.decode("utf-8", errors="ignore"),
             )
