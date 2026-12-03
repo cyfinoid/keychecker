@@ -6,7 +6,12 @@ import asyncio
 import re
 from typing import Dict, Any, List, Optional
 
-from .base import BaseGitProvider, ServerConfig
+from .base import (
+    BaseGitProvider,
+    ServerConfig,
+    build_repo_url,
+    custom_server_display_name,
+)
 
 try:
     import aiohttp
@@ -32,7 +37,7 @@ class GitHubProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
         self.api_token = api_token
-        self.api_base_url = "https://api.github.com"
+        self.api_base_url: str = "https://api.github.com"
         self._session: Optional[aiohttp.ClientSession] = None
 
     async def validate_key(self, private_key_path: str) -> Dict[str, Any]:
@@ -443,3 +448,75 @@ class GitHubProvider(BaseGitProvider):
         )
 
         return insights
+
+
+class GitHubEnterpriseProvider(GitHubProvider):
+    """Self-hosted GitHub Enterprise Server provider.
+
+    Reuses GitHub's SSH banner handling (inherited ``validate_key`` /
+    ``identify_user`` are config-driven), but all ``api.github.com``-backed
+    discovery is disabled: organization discovery works only with manual
+    ``--org`` entries and repository access is tested with ``git ls-remote``
+    against the instance host, never against github.com.
+    """
+
+    def __init__(
+        self,
+        hostname: str,
+        port: int = 22,
+        username: str = "git",
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+    ):
+        """Initialize a GitHub Enterprise provider for a custom host."""
+        config = ServerConfig(
+            name=custom_server_display_name("github", hostname, port),
+            hostname=hostname,
+            port=port,
+            username=username,
+        )
+        # Bypass GitHubProvider.__init__ so the api.github.com session is
+        # never wired up for a non-GitHub host. api_base_url points at the
+        # instance itself but is inert: every API-backed discovery method is
+        # overridden below with SSH-only variants.
+        BaseGitProvider.__init__(self, config, timeout, concurrency, show_progress)
+        self.api_token: Optional[str] = None
+        self.api_base_url = f"https://{hostname}"
+        self._session: Optional[aiohttp.ClientSession] = None
+
+    async def discover_organizations(
+        self, private_key_path: str, username: str
+    ) -> List[str]:
+        """No API discovery for GitHub Enterprise; manual orgs only."""
+        return []
+
+    async def discover_organizations_only(
+        self,
+        private_key_path: str,
+        manual_orgs: Optional[List[str]] = None,
+        discover_via_api: bool = True,
+    ) -> Dict[str, Any]:
+        """Use the base (SSH-only) org discovery, not GitHub's API variant."""
+        return await BaseGitProvider.discover_organizations_only(
+            self, private_key_path, manual_orgs, discover_via_api
+        )
+
+    async def discover_repositories(
+        self,
+        private_key_path: str,
+        repo_names: List[str],
+        manual_orgs: Optional[List[str]] = None,
+        discover_via_api: bool = True,
+    ) -> Dict[str, Any]:
+        """Use the base (SSH-only) repository discovery, not GitHub's variant."""
+        return await BaseGitProvider.discover_repositories(
+            self, private_key_path, repo_names, manual_orgs, discover_via_api
+        )
+
+    async def test_repository_access(
+        self, private_key_path: str, owner: str, repo_name: str
+    ) -> bool:
+        """Test repository access against the Enterprise instance host."""
+        repo_url = build_repo_url(self.config, owner, repo_name)
+        return await self._run_git_ls_remote(private_key_path, repo_url)

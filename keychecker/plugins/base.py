@@ -34,6 +34,38 @@ class ServerConfig:
     username: str = "git"
 
 
+def custom_server_display_name(server_type: str, hostname: str, port: int = 22) -> str:
+    """Build the registry/display name for a custom server target.
+
+    Format: ``TYPE-HOSTNAME`` with ``:PORT`` appended when the port is not
+    22 (e.g. ``gitlab-git.corp.example.com:2222``). The dashed form can
+    never collide with the built-in provider names, which contain no
+    dashes. Single source of truth: custom provider classes use this for
+    their ``ServerConfig.name`` and ``ServerValidator.add_custom_servers``
+    uses it as the registry key.
+    """
+    name = f"{server_type}-{hostname}"
+    if port != 22:
+        name += f":{port}"
+    return name
+
+
+def build_repo_url(config: ServerConfig, owner: str, repo_name: str) -> str:
+    """Build a git clone URL for ``owner/repo`` on the given server config.
+
+    scp-style syntax (``user@host:owner/repo.git``) cannot carry a port, so
+    when the server runs on a non-default port the ``ssh://`` URL form is
+    used instead (``ssh://user@host:port/owner/repo.git``), which carries
+    the port authoritatively. ``git ls-remote`` accepts both forms.
+    """
+    if config.port != 22:
+        return (
+            f"ssh://{config.username}@{config.hostname}:{config.port}"
+            f"/{owner}/{repo_name}.git"
+        )
+    return f"{config.username}@{config.hostname}:{owner}/{repo_name}.git"
+
+
 class BaseGitProvider(ABC):
     """Abstract base class for Git hosting provider plugins."""
 
@@ -312,9 +344,8 @@ class BaseGitProvider(ABC):
                                             "owner": owner,
                                             "repository": repo_name,
                                             "full_name": f"{owner}/{repo_name}",
-                                            "url": (
-                                                f"git@{self.config.hostname}:"
-                                                f"{owner}/{repo_name}.git"
+                                            "url": build_repo_url(
+                                                self.config, owner, repo_name
                                             ),
                                             "type": (
                                                 "user"

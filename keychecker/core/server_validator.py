@@ -7,10 +7,14 @@ from typing import Dict, Any, Optional, List, AsyncGenerator
 
 from ..plugins import (
     GitHubProvider,
+    GitHubEnterpriseProvider,
     GitLabProvider,
+    GitLabSelfHostedProvider,
     BitbucketProvider,
     CodebergProvider,
     GiteaProvider,
+    GiteaSelfHostedProvider,
+    GenericSSHProvider,
     HuggingFaceProvider,
     AssemblaProvider,
     AzureDevOpsProvider,
@@ -26,6 +30,18 @@ from ..plugins import (
     GiteeProvider,
     GitFlicProvider,
 )
+from ..plugins.base import custom_server_display_name
+
+# Provider classes usable for custom server targets (--server/--servers-file),
+# keyed by the TYPE segment of the ``[TYPE@]HOST[:PORT]`` specification.
+# Typed as ``Dict[str, type]`` because the concrete classes share only the
+# abstract BaseGitProvider, which cannot be instantiated directly.
+CUSTOM_PROVIDER_TYPES: Dict[str, type] = {
+    "gitlab": GitLabSelfHostedProvider,
+    "gitea": GiteaSelfHostedProvider,
+    "github": GitHubEnterpriseProvider,
+    "generic": GenericSSHProvider,
+}
 
 
 class ServerValidator:
@@ -112,6 +128,52 @@ class ServerValidator:
     def add_provider(self, name: str, provider: Any) -> None:
         """Add a custom provider plugin."""
         self.providers[name] = provider
+
+    def add_custom_servers(
+        self,
+        specs: List[Dict[str, Any]],
+        ssh_user: str = "git",
+        show_progress: bool = True,
+    ) -> List[str]:
+        """Register custom server targets (issue #63).
+
+        Each spec is a parsed ``[TYPE@]HOST[:PORT]`` target:
+        ``{"type": str, "hostname": str, "port": int}``. Providers are
+        instantiated with ``ssh_user`` as the SSH login user (for
+        deployments that changed it from ``git``) and registered under a
+        collision-safe display name (``TYPE-HOST[:PORT]``).
+
+        Args:
+            specs: Parsed custom server specifications
+            ssh_user: SSH login username for all custom targets
+            show_progress: Whether custom providers may show progress bars
+
+        Returns:
+            The registered display names, in spec order
+        """
+        names: List[str] = []
+        for spec in specs:
+            server_type = spec["type"]
+            provider_cls = CUSTOM_PROVIDER_TYPES.get(server_type)
+            if provider_cls is None:
+                raise ValueError(
+                    "unknown server type {!r}; choose from: {}".format(
+                        server_type, ", ".join(sorted(CUSTOM_PROVIDER_TYPES))
+                    )
+                )
+            name = custom_server_display_name(
+                server_type, spec["hostname"], spec["port"]
+            )
+            self.providers[name] = provider_cls(
+                hostname=spec["hostname"],
+                port=spec["port"],
+                username=ssh_user,
+                timeout=self.timeout,
+                concurrency=self.concurrency,
+                show_progress=show_progress,
+            )
+            names.append(name)
+        return names
 
     async def validate_servers(
         self, private_key_path: str, server_names: List[str]

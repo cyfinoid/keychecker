@@ -98,6 +98,10 @@ done
 #   ~/keys/id_rsa,SHA256:DE8Kf...,N
 ```
 
+Note: custom server names may contain colons (e.g.
+`gitlab-git.corp.example.com:2222:alice`), so CSV consumers should split
+`provider:username` entries on the **last** colon.
+
 ### Repository Discovery
 
 ```bash
@@ -154,6 +158,15 @@ Options:
   --no-org-discovery    Skip automatic org discovery; test only the org(s)
                         given with --org (requires --org)
   
+  --server TARGET       Custom server target, format [TYPE@]HOSTNAME[:PORT]
+                        (TYPE: gitlab, gitea, github, generic — default
+                        generic). Repeatable and comma-separated
+  --servers-file FILE   File with custom server targets, one per line
+                        (# comments and blank lines ignored); merged with
+                        --server targets
+  --ssh-user NAME       SSH login username for custom server targets
+                        (default: git); requires --server/--servers-file
+  
   --github-token TOKEN  GitHub API token for enhanced organization discovery
   --no-progress         Disable progress bars during repository discovery
   
@@ -198,6 +211,10 @@ keychecker ~/.ssh/id_rsa --validate all --json report.json
 # Emit pure JSON on stdout for piping into other tools
 keychecker ~/.ssh/id_rsa --no-validate --json - | jq '.public_key.fingerprint_sha256'
 
+# Check a key against self-hosted servers (banner parsing per type)
+keychecker ~/.ssh/id_ed25519 --server gitlab@git.corp.example.com:2222
+keychecker ~/.ssh/id_ed25519 --servers-file servers.txt --ssh-user code
+
 # Discover repositories with custom wordlist
 keychecker ~/.ssh/id_rsa --validate github --discovery my_repos.txt
 
@@ -239,6 +256,46 @@ keychecker --version
 | **CODING.net** 🇨🇳 | `git@e.coding.net` | Key confirmation | Chinese DevOps platform (Tencent) |
 | **CodeUP** 🇨🇳 | `git@codeup.aliyun.com` | Username extraction | Chinese DevOps Git (Alibaba Cloud) |
 | **GitFlic** 🇷🇺 | `git@gitflic.ru` | Key confirmation | Russian Git hosting platform |
+
+### Custom / Self-Hosted Servers
+
+Any SSH-reachable Git server can be checked with `--server` (repeatable,
+comma-separated) or `--servers-file` (one target per line, `#` comments and
+blank lines ignored). Target format: `[TYPE@]HOSTNAME[:PORT]` where TYPE
+selects the banner parser — `gitlab`, `gitea`, `github` (GitHub Enterprise)
+or `generic` (default; works with any SSH git server).
+
+```bash
+# Single custom server
+keychecker ~/.ssh/id_ed25519 --server gitlab@git.corp.example.com:2222
+
+# Several servers, with a non-default SSH login user
+keychecker ~/.ssh/id_ed25519 --server gitea@git.dev.example.net \
+  --server generic@git.legacy.example.org:2200 --ssh-user code
+
+# Server list from a file
+keychecker ~/.ssh/id_ed25519 --servers-file servers.txt
+```
+
+```text
+# servers.txt — one [TYPE@]HOST[:PORT] per line
+gitlab@git.corp.example.com:2222
+gitea@git.dev.example.net
+# generic@git.legacy.example.org   # disabled until DNS is fixed
+```
+
+Notes:
+- Custom targets are validated in addition to any `--validate` providers;
+  using `--server` alone skips the default six providers.
+- `--ssh-user NAME` sets the SSH login user for custom targets only
+  (for deployments that changed it from the default `git`); built-in
+  providers always use their own login user.
+- API-based organization discovery is not available for custom targets —
+  pass `--org` explicitly for repository discovery (discovery requires
+  exactly one target overall).
+- Results are keyed by display name (`TYPE-HOSTNAME[:PORT]`, e.g.
+  `gitlab-git.corp.example.com:2222`) in all outputs, including CSV and
+  `--json`.
 
 ---
 

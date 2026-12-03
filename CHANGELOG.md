@@ -12,6 +12,18 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- Custom server support (issue #63): `--server [TYPE@]HOSTNAME[:PORT]`
+  (repeatable, comma-separated) and `--servers-file FILE` (one target per
+  line, `#` comments ignored) validate keys against self-hosted or
+  otherwise unlisted SSH Git servers. TYPE picks the banner parser:
+  `gitlab`, `gitea`, `github` (Enterprise, SSH-only — no github.com API
+  calls) or `generic` (default, works with any SSH git server).
+- `--ssh-user NAME` to set the SSH login username for custom server targets
+  (default `git`), for deployments that changed the login account.
+- Custom-target results appear under collision-safe display names
+  (`TYPE-HOSTNAME[:PORT]`, e.g. `gitlab-git.corp.example.com:2222`) in all
+  outputs including CSV and `--json`; API-based organization discovery is
+  not available for custom targets (manual `--org` only).
 - `--json FILE` option that writes a machine-readable JSON summary: key
   analysis (type, bits, fingerprints, comment), validation results,
   organization discovery, and repository discovery, plus the tool version.

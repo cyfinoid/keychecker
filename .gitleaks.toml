@@ -13,4 +13,5 @@ useDefault = true
 description = "Fake key fixtures in the key-analyzer tests (dummy 24-char bodies, not real keys)"
 paths = [
     '''tests/test_key_analyzer\.py''',
+    '''tests/test_key_errors\.py''',
 ]

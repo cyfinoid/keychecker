@@ -9,6 +9,135 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-04 — Custom server support: --server / --servers-file / --ssh-user (issue #63)
+
+**Summary:** Implemented anantshri's issue #63: validate keys against
+custom/self-hosted SSH Git servers (single target, comma-separated list, or
+a file with one target per line) with an optional non-default SSH login
+user. Design was agreed in-session before coding (flag names, grammar,
+file format, global `--ssh-user`, discovery single-target rule). No commit
+made in the container; user commits with signing from the main machine.
+
+**Design (as agreed):**
+- Target grammar `[TYPE@]HOST[:PORT]` — TYPE ∈ {gitlab, gitea, github,
+  generic}, default generic; hostname canonicalized to lowercase (registry
+  lookups use `.lower()`); port 1–65535, default 22.
+- `--servers-file`: one spec per line, `#` comments + blank lines skipped
+  (deliberate small deviation from the `--discovery` loader, which does not
+  support comments; documented). Merged with `--server` values, deduped
+  first-wins by (type, hostname, port).
+- `--ssh-user NAME` (default `git`): global for all custom targets; applies
+  to nothing else. Explicit `--ssh-user` without targets is an error.
+- `--server` alone validates only the custom targets (core six NOT added);
+  with `--validate`, both sets run. `--server/--servers-file` +
+  `--no-validate` is rejected. Repository discovery requires exactly one
+  target overall (one `--validate` provider XOR one custom target).
+- Registry keys are collision-safe display names `TYPE-HOST[:PORT]`
+  (`custom_server_display_name` in `plugins/base.py`, single source of
+  truth for both provider configs and validator registry). Built-in names
+  contain no dashes, so a custom `gitlab@gitlab.com` cannot clobber the
+  built-in `gitlab`.
+- "custom username" in the issue = SSH *login* user (ServerConfig.username,
+  used by `_run_ssh_command`), NOT the discovered account username; docs
+  call this out explicitly.
+
+**Code:**
+- `plugins/generic.py` (new): `GenericSSHProvider` — decision tree
+  unreachable → denied → exit-0 success → greeting-pattern success →
+  unrecognized; generic username extraction; ls-remote repo access using
+  `config.username@config.hostname`.
+- `plugins/gitlab.py`: `GitLabSelfHostedProvider` (previously dead code —
+  unreachable from the CLI) wired up: `username` param, hostname-aware
+  display name, `identify_user` implemented (was a TODO returning None),
+  denial patterns checked BEFORE the `"gitlab"` catch-all (a banner like
+  "Permission denied for gitlab user" previously counted as authenticated —
+  caught by the new test), broadened denial patterns ("permission denied"
+  covers all variants), ls-remote honors `config.username`.
+- `plugins/gitea.py`: `GiteaSelfHostedProvider` added (same shape as the
+  self-hosted GitLab provider; "Hi there, <user>!" parsing).
+- `plugins/github.py`: `GitHubEnterpriseProvider` — subclasses
+  `GitHubProvider`, bypasses its `__init__` (no api.github.com session),
+  `api_base_url` pointed at the instance (inert), overrides
+  `discover_organizations` → `[]`, `discover_organizations_only` and
+  `discover_repositories` to the BaseGitProvider SSH-only variants, and
+  `test_repository_access` to ls-remote on the instance host.
+- `plugins/base.py`: `custom_server_display_name()` helper.
+- `core/server_validator.py`: `CUSTOM_PROVIDER_TYPES` mapping +
+  `add_custom_servers(specs, ssh_user, show_progress)` registering into
+  `self.providers` via display names; validation/discovery lookups then
+  work unchanged.
+- `cli.py`: `_parse_server_spec` (grammar + errors), `load_servers_file`
+  (reader), `_merge_server_specs` (merge/dedupe/comment filtering);
+  `--server`/`--servers-file`/`--ssh-user` args; validate_args rules
+  (missing/empty file, invalid spec, `--ssh-user` without targets,
+  `--no-validate` conflict, discovery single-target total); run_analysis
+  wiring (custom names appended to `--validate` list, customs-only when no
+  `--validate`, discovery target resolution).
+
+**Tests:** `tests/test_custom_server.py` — 61 tests: grammar (valid +
+14 invalid specs), merge/dedupe/comments, file reader (CRLF, comments,
+empty, missing), display-name collision safety, add_custom_servers
+(per-type classes, ssh_user/port propagation, built-in not clobbered),
+GenericSSHProvider decision tree (SSH subprocess faked via instance
+attribute — note: instance-attached fakes receive no `self`), Gitea/GitLab
+self-hosted banners incl. the denied-before-catch-all regression, GHE
+SSH-only invariants, validate_args rules, and two full `main()` runs with
+`CUSTOM_PROVIDER_TYPES` monkeypatched to a fake (hermetic — no network;
+JSON shows only the custom target, CSV row uses the display name).
+
+**Verification:**
+- `pytest -q` → 142 passed (81 pre-existing + 61 new)
+- `ruff check` / `ruff format --check` / `mypy keychecker/` clean
+- E2E smoke with real provider class: `--server gitlab@git.corp.com:2222
+  --json -` produced the custom key in validation with the real
+  connection-refused verdict and exit code 2
+- `aidc-scan` exit 0 after one gitleaks fix: the synthetic corrupted-OpenSSH
+  headers in `tests/test_key_errors.py` (from commit 55b8bbe) tripped the
+  `private-key` rule; added the file to the existing `.gitleaks.toml`
+  fake-key-fixture allowlist (same justification as
+  `tests/test_key_analyzer.py` — dummy bodies, header detection only)
+
+**Fresh-eyes review (subagent) — findings and fixes (all applied):**
+1. MAJOR — repository access/discovery ignored custom-port targets (scp-style
+   URLs cannot carry a port, so `--discovery` on `host:2222` silently tested
+   port 22). Fixed with new `build_repo_url()` in `plugins/base.py`:
+   `ssh://user@host:port/owner/repo.git` for non-default ports, scp-style
+   otherwise; used by all four custom providers and the base discovery
+   `url` field (identical output for built-ins).
+2. MINOR — `--servers-file` pointing at a directory/unreadable path raised a
+   raw traceback; `load_servers_file` call now wrapped, clean ❌ + exit 1.
+3. MINOR — "explicit `--ssh-user` without targets is an error" wasn't
+   enforceable with `default="git"`; parser default is now `None`, so even
+   `--ssh-user git` without targets errors (use sites resolve to `"git"`).
+4. MINOR — CSV `provider:username` ambiguity for port-bearing names
+   (`gitlab-host:2222:alice`): `--csv` help and Readme now say split on the
+   LAST colon.
+5. MINOR — uncovered branches: added e2e tests for `--validate github
+   --server …` merge (both keys in JSON) and full run_analysis discovery on
+   a single custom target (exit 3, orgs include manual `--org`).
+6. NIT — trailing inline comments in the servers file are now stripped
+   (`gitlab@a.com:2222 # main` parses).
+7. NIT — `--ssh-user` with whitespace/empty rejected explicitly.
+8. NIT — `cli.CUSTOM_SERVER_TYPES` ↔ `server_validator.CUSTOM_PROVIDER_TYPES`
+   lockstep pinned by test; `add_custom_servers` raises a friendly
+   ValueError instead of KeyError on unknown type.
+9. NIT — `run_analysis` reads `ssh_user` via `getattr` symmetric with
+   `server_specs`.
+10. NIT — GHE "never contacts github.com API" now behaviorally asserted:
+    `aiohttp.ClientSession` rigged to explode, `discover_organizations_only`
+    still succeeds with manual orgs.
+Final gates after fixes: 155 passed (81 + 74), ruff/format/mypy clean,
+`aidc-scan` exit 0.
+
+**Notes:**
+- Phase 2 candidates left out by agreement: per-line login-user override in
+  the servers file, API-based org discovery for self-hosted GitLab/Gitea
+  (`https://host/api/v4`, `/api/v1`), bare-host banner probing.
+- Pre-existing quirks observed, not changed: `GitLabProvider.test_repository_access`
+  hardcodes `git@gitlab.com:` (self-hosted variants are config-driven); the
+  `.com` providers check success before denial patterns (self-hosted ones
+  now check denial first).
+
 ## 2026-12-03 — Dependency bumps (superseding dependabot PRs #57–#62), JSON output (#6), error messages (#8), uv cache (#4), trusted publishing (#19)
 
 **Summary:** Applied all six open dependabot version-bump PRs in one pass so

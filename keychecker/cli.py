@@ -7,6 +7,7 @@ import asyncio
 import csv
 import json
 import os
+import re
 import sys
 from typing import Any, Dict, List
 
@@ -50,6 +51,10 @@ DEFAULT_PROVIDERS = [
 
 # Keyword accepted by --validate to expand to ALL_PROVIDERS.
 ALL_KEYWORD = "all"
+
+# Software types accepted for custom server targets (--server/--servers-file).
+# "generic" handles any SSH git server without product-specific parsing.
+CUSTOM_SERVER_TYPES = ["gitlab", "gitea", "github", "generic"]
 
 
 def _parse_validate(value: str) -> List[str]:
@@ -97,6 +102,107 @@ def _append_csv_row(csv_path: str, row: List[str]) -> None:
         csv.writer(f).writerow(row)
 
 
+def _parse_server_spec(spec: str) -> Dict[str, Any]:
+    """Parse a ``[TYPE@]HOST[:PORT]`` custom server target (issue #63).
+
+    TYPE selects the banner-parsing provider (default: ``generic``); see
+    ``CUSTOM_SERVER_TYPES`` for the accepted values. HOST must be a plain
+    hostname or IP; PORT defaults to 22.
+
+    Returns:
+        ``{"type": str, "hostname": str, "port": int}``
+
+    Raises:
+        ValueError: when the specification is malformed or TYPE is unknown
+    """
+    text = spec.strip()
+    if not text:
+        raise ValueError("empty server specification")
+
+    server_type = "generic"
+    target = text
+    if "@" in text:
+        head, _, target = text.partition("@")
+        server_type = head.strip().lower()
+        if not server_type:
+            raise ValueError(f"missing server type in {spec!r}")
+        if server_type not in CUSTOM_SERVER_TYPES:
+            raise ValueError(
+                "unknown server type {!r}; choose from: {}".format(
+                    head, ", ".join(CUSTOM_SERVER_TYPES)
+                )
+            )
+
+    if "@" in target:
+        raise ValueError(f"unexpected '@' in {spec!r}")
+
+    host, has_port, port_text = target.partition(":")
+    # Hostnames are case-insensitive; canonicalize so registry lookups
+    # (which use .lower()) always match.
+    host = host.strip().lower()
+    if not host or not re.fullmatch(r"[A-Za-z0-9._-]+", host):
+        raise ValueError(f"invalid hostname in {spec!r}")
+
+    port = 22
+    if has_port:
+        if not port_text.isdigit():
+            raise ValueError(f"invalid port {port_text!r} in {spec!r}")
+        port = int(port_text)
+        if not 1 <= port <= 65535:
+            raise ValueError(f"port out of range in {spec!r}")
+
+    return {"type": server_type, "hostname": host, "port": port}
+
+
+def load_servers_file(path: str) -> List[str]:
+    """Read newline-separated custom server specs from ``path``.
+
+    One ``[TYPE@]HOST[:PORT]`` spec per line. Blank lines are skipped and
+    anything from ``#`` onwards is treated as a comment (so entries can be
+    annotated or disabled inline). Returns the raw spec strings; parsing
+    happens in ``_merge_server_specs``.
+    """
+    specs: List[str] = []
+    with open(path, "r") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                specs.append(line)
+    return specs
+
+
+def _merge_server_specs(
+    cli_values: Any, file_values: List[str]
+) -> List[Dict[str, Any]]:
+    """Parse, merge, and dedupe custom server targets.
+
+    CLI targets come first (each ``--server`` value may itself be
+    comma-separated), then ``--servers-file`` entries in file order. Blank
+    lines and ``#`` comment lines in ``file_values`` are skipped. Duplicates
+    by (type, hostname, port) keep their first occurrence, so the same spec
+    on the flag and in the file is validated once. Raises ``ValueError`` on
+    the first invalid spec.
+    """
+    raw: List[str] = []
+    for value in cli_values or []:
+        raw.extend(part.strip() for part in value.split(",") if part.strip())
+    raw.extend(
+        line.split("#", 1)[0].strip()
+        for line in file_values
+        if line.split("#", 1)[0].strip()
+    )
+
+    specs: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw:
+        parsed = _parse_server_spec(item)
+        key = (parsed["type"], parsed["hostname"], parsed["port"])
+        if key not in seen:
+            seen.add(key)
+            specs.append(parsed)
+    return specs
+
+
 def _write_json_output(path: str, doc: Dict[str, Any]) -> None:
     """Write the JSON summary document to ``path`` ('-' means stdout)."""
     text = json.dumps(doc, indent=2, sort_keys=True)
@@ -125,6 +231,8 @@ Examples:
   keychecker ~/.ssh/id_rsa --validate github,gitlab  # Comma-separate multiple servers
   keychecker ~/.ssh/id_rsa --validate github --discovery repo_names.txt
   keychecker ~/.ssh/id_rsa --validate github --discovery repos.txt --org acme
+  keychecker ~/.ssh/id_ed25519 --server gitlab@git.corp.com:2222 --ssh-user git
+  keychecker ~/.ssh/id_rsa --servers-file servers.txt
   keychecker ~/.ssh/id_rsa --public-out public_key.pub
   keychecker --version                              # Show version information
 
@@ -200,6 +308,43 @@ Exit codes:
         ),
     )
 
+    # Custom server options (issue #63)
+    parser.add_argument(
+        "--server",
+        metavar="TARGET",
+        action="append",
+        help=(
+            "Custom server target to validate the key against, instead of "
+            "(or in addition to) built-in providers. Format: "
+            "[TYPE@]HOSTNAME[:PORT] where TYPE is gitlab, gitea, github or "
+            "generic (default: generic). Repeatable and accepts "
+            "comma-separated values (e.g. --server gitlab@git.corp.com:2222 "
+            "--server gitea@git.dev.net,git.corp.net)."
+        ),
+    )
+
+    parser.add_argument(
+        "--servers-file",
+        metavar="FILE",
+        help=(
+            "File with custom server targets, one [TYPE@]HOSTNAME[:PORT] "
+            "spec per line. Blank lines and # comments are ignored. Merged "
+            "with --server targets."
+        ),
+    )
+
+    parser.add_argument(
+        "--ssh-user",
+        metavar="NAME",
+        default=None,
+        help=(
+            "SSH login username for custom server targets, for deployments "
+            "that changed it from the default 'git' (e.g. --ssh-user code). "
+            "Requires --server or --servers-file; built-in providers always "
+            "use their own login user."
+        ),
+    )
+
     # API options
     parser.add_argument(
         "--github-token",
@@ -224,7 +369,10 @@ Exit codes:
         help=(
             "Append a CSV summary row for this key to FILE. Columns: "
             "key path, SHA256 fingerprint, then one 'provider:username' entry per "
-            "identified account, or a single 'N' if no username was found."
+            "identified account, or a single 'N' if no username was found. "
+            "Note: custom server names may contain colons (e.g. "
+            "'gitlab-host:2222:user'), so consumers should split on the "
+            "LAST colon."
         ),
     )
 
@@ -276,7 +424,28 @@ async def run_analysis(args: Any) -> int:
         github_token=github_token,
         show_progress=not args.no_progress,
     )
+
+    # Register custom server targets (issue #63); results are keyed by their
+    # display names (TYPE-HOST[:PORT]) and flow through validation, CSV and
+    # JSON output like any built-in provider.
+    custom_specs = getattr(args, "server_specs", None) or []
+    ssh_user = getattr(args, "ssh_user", None) or "git"
+    custom_names = (
+        validator.add_custom_servers(
+            custom_specs,
+            ssh_user=ssh_user,
+            show_progress=not args.no_progress,
+        )
+        if custom_specs
+        else []
+    )
+
     formatter = OutputFormatter(no_banner=args.no_banner, verbose=args.verbose)
+
+    if custom_names and args.verbose:
+        formatter.print_verbose(
+            f"Custom server targets: {', '.join(custom_names)} (ssh user: {ssh_user})"
+        )
 
     # `--json -` means stdout must contain only the JSON document, so all
     # human-readable output is suppressed.
@@ -336,11 +505,16 @@ async def run_analysis(args: Any) -> int:
         if not args.no_validate:
             if args.validate is not None:
                 # User specified servers explicitly (could be empty list for none)
-                if ALL_KEYWORD in args.validate:
-                    # 'all' expands to every supported provider
-                    servers_to_validate = list(ALL_PROVIDERS)
-                else:
-                    servers_to_validate = args.validate
+                base_servers = (
+                    list(ALL_PROVIDERS)
+                    if ALL_KEYWORD in args.validate
+                    else args.validate
+                )
+                # Custom targets are validated in addition to any built-ins.
+                servers_to_validate = base_servers + custom_names
+            elif custom_names:
+                # Only custom targets requested — do not add default providers.
+                servers_to_validate = custom_names
             else:
                 # Default: validate against the core providers
                 servers_to_validate = list(DEFAULT_PROVIDERS)
@@ -404,15 +578,22 @@ async def run_analysis(args: Any) -> int:
         repo_discovery_results = None
         org_discovery_info = None
         if args.discovery:
-            # For repository discovery, we need exactly one server specified
-            if not args.validate or len(args.validate) != 1:
+            # For repository discovery, we need exactly one target overall
+            # (validate_args enforces this; keep the guard defensive).
+            if not args.validate and custom_names:
+                target_server = custom_names[0]
+            elif args.validate:
+                target_server = args.validate[0]
+            else:
+                # Defensive: validate_args rejects discovery without exactly
+                # one target; print_error exits before this is ever used.
                 formatter.print_error(
-                    "Repository discovery requires exactly one server specified "
-                    "with --validate",
+                    "Repository discovery requires exactly one target specified "
+                    "with --validate or --server/--servers-file",
                     1,
                 )
+                target_server = ""
 
-            target_server = args.validate[0]
             manual_orgs = _normalize_orgs(args.org)
             discover_via_api = not args.no_org_discovery
             if args.verbose:
@@ -545,16 +726,76 @@ def validate_args(args: Any) -> None:
         print(f"❌ Error: Input file not found: {args.input_file}", file=sys.stderr)
         sys.exit(1)
 
+    # Custom server targets: parse --server values and --servers-file (issue #63)
+    file_values: List[str] = []
+    if args.servers_file:
+        if not os.path.exists(args.servers_file):
+            print(
+                f"❌ Error: Servers file not found: {args.servers_file}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        try:
+            file_values = load_servers_file(args.servers_file)
+        except OSError as e:
+            print(
+                f"❌ Error: Cannot read servers file {args.servers_file}: {e}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if not file_values:
+            print(
+                f"❌ Error: No server entries found in {args.servers_file} "
+                "(blank lines and # comments are ignored)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    try:
+        args.server_specs = _merge_server_specs(args.server, file_values)
+    except ValueError as e:
+        print(f"❌ Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.ssh_user is not None:
+        if not args.server_specs:
+            print(
+                "❌ Error: --ssh-user requires at least one custom server target "
+                "(--server or --servers-file)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if not args.ssh_user.strip() or re.search(r"\s", args.ssh_user):
+            print(
+                f"❌ Error: Invalid --ssh-user value: {args.ssh_user!r} "
+                "(must be a single word without whitespace)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    if args.no_validate and args.server_specs:
+        print(
+            "❌ Error: Cannot use both --server/--servers-file and --no-validate",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     # Validate repository discovery arguments
     if args.discovery:
-        if (
-            not args.validate
-            or len(args.validate) != 1
-            or args.validate == [ALL_KEYWORD]
-        ):
+        total_targets = (len(args.validate) if args.validate else 0) + len(
+            args.server_specs
+        )
+        if args.validate and args.validate[0] == ALL_KEYWORD:
             print(
                 "❌ Error: Repository discovery requires exactly one concrete server "
                 "specified with --validate (not 'all')",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if total_targets != 1:
+            print(
+                "❌ Error: Repository discovery requires exactly one target — "
+                "either one --validate provider, or exactly one custom server "
+                "via --server/--servers-file",
                 file=sys.stderr,
             )
             sys.exit(1)
