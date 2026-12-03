@@ -15,6 +15,7 @@ from keychecker.core.key_analyzer import SSHKeyAnalyzer
 from keychecker.core.server_validator import ServerValidator
 from keychecker.plugins.registry import DEFAULT_PROVIDER_NAMES, PROVIDER_NAMES
 from keychecker.utils.output import OutputFormatter
+from keychecker.wordlist import resolve_wordlist
 from keychecker import __version__
 
 # Full set of providers, in display order — single source of truth is the
@@ -257,8 +258,21 @@ Exit codes:
     parser.add_argument(
         "--discovery",
         help=(
-            "File with candidate repository names (not usernames). When specified, "
-            "enables repository discovery mode."
+            "File with candidate repository names (not usernames). When "
+            "specified (or with --smart-wordlist), enables repository "
+            "discovery mode. When omitted together with --smart-wordlist, "
+            "a bundled default wordlist is used."
+        ),
+    )
+
+    parser.add_argument(
+        "--smart-wordlist",
+        action="store_true",
+        help=(
+            "Augment the repository wordlist with candidates generated "
+            "from the discovered username/organizations (e.g. acme → "
+            "acme-backup, acme-docs, …). Without --discovery, a bundled "
+            "default wordlist is used as the base."
         ),
     )
 
@@ -586,7 +600,7 @@ async def run_analysis(args: Any) -> int:
         # Run repository discovery if requested
         repo_discovery_results = None
         org_discovery_info = None
-        if args.discovery:
+        if args.discovery or args.smart_wordlist:
             # For repository discovery, we need exactly one target overall
             # (validate_args enforces this; keep the guard defensive).
             if not args.validate and custom_names:
@@ -630,11 +644,32 @@ async def run_analysis(args: Any) -> int:
                     print(org_output)
                     sys.stdout.flush()  # Ensure output is displayed immediately
 
+            # Resolve the effective wordlist: --discovery file (or the
+            # bundled seed list) + --smart-wordlist candidates generated
+            # from the discovered username/organizations (PLAN 6.3/6.7).
+            org_targets: List[str] = []
+            if org_discovery_info:
+                if org_discovery_info.get("username"):
+                    org_targets.append(org_discovery_info["username"])
+                org_targets.extend(org_discovery_info.get("organizations") or [])
+            org_targets.extend(manual_orgs)
+            wordlist = resolve_wordlist(
+                args.discovery, args.smart_wordlist, org_targets
+            )
+            if args.verbose:
+                formatter.print_verbose(f"Wordlist resolved: {len(wordlist)} names")
+            if not wordlist:
+                print(
+                    "⚠️  Resolved repository wordlist is empty — nothing to "
+                    "probe. Check the --discovery file contents.",
+                    file=sys.stderr,
+                )
+
             # Then run full repository discovery
             repo_discovery_results = await validator.discover_repositories(
                 args.input_file,
                 target_server,
-                args.discovery,
+                wordlist,
                 manual_orgs,
                 discover_via_api,
             )
@@ -793,7 +828,7 @@ def validate_args(args: Any) -> None:
         sys.exit(1)
 
     # Validate repository discovery arguments
-    if args.discovery:
+    if args.discovery or args.smart_wordlist:
         total_targets = (len(args.validate) if args.validate else 0) + len(
             args.server_specs
         )
@@ -812,17 +847,19 @@ def validate_args(args: Any) -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        if not os.path.exists(args.discovery):
+        if args.discovery and not os.path.exists(args.discovery):
             print(
                 f"❌ Error: Discovery file not found: {args.discovery}", file=sys.stderr
             )
             sys.exit(1)
 
     # Validate custom-org options: they only apply to repository discovery.
-    if (args.org or args.no_org_discovery) and not args.discovery:
+    if (args.org or args.no_org_discovery) and not (
+        args.discovery or args.smart_wordlist
+    ):
         print(
             "❌ Error: --org/--no-org-discovery only apply to repository discovery "
-            "and require --discovery",
+            "and require --discovery or --smart-wordlist",
             file=sys.stderr,
         )
         sys.exit(1)

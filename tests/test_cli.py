@@ -307,3 +307,92 @@ class TestDefaultValidationPath:
         doc = json.loads(out.read_text())
         assert doc["security"]["deprecated"] is True
         assert doc["key"]["type"] == "dsa"
+
+
+class TestSmartWordlistE2E:
+    """PLAN 6.3/6.7: --smart-wordlist resolves seed + generated candidates."""
+
+    def _patch_validator(self, monkeypatch, providers):
+        original_init = cli.ServerValidator.__init__
+
+        def patched_init(self, *args: Any, **kwargs: Any) -> None:
+            original_init(self, *args, **kwargs)
+            self.providers.update(providers)
+
+        monkeypatch.setattr(cli.ServerValidator, "__init__", patched_init)
+
+    def test_smart_wordlist_run_resolves_and_reports(
+        self, tmp_path, monkeypatch, ed25519_key_file
+    ):
+        from keychecker.wordlist import (
+            SMART_SUFFIXES,
+            load_wordlist_lines,
+            DEFAULT_WORDLIST_PATH,
+        )
+
+        providers = {
+            name: _FakeBuiltinProvider(
+                name,
+                {
+                    "reachable": True,
+                    "authenticated": True,
+                    "username": f"user_{name}",
+                    "banner": "ok",
+                    "error": None,
+                },
+            )
+            for name in DEFAULT_PROVIDERS
+        }
+        self._patch_validator(monkeypatch, providers)
+
+        out = tmp_path / "summary.json"
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "keychecker",
+                ed25519_key_file,
+                "--validate",
+                "github",
+                "--smart-wordlist",
+                "--json",
+                str(out),
+                "--no-banner",
+                "--no-progress",
+            ],
+        )
+        # No accessible repositories in the fake -> exit 3 (discovery ran).
+        assert cli.main() == 3
+
+        doc = json.loads(out.read_text())
+        repo = doc["repository_discovery"]
+        seed_count = len(load_wordlist_lines(DEFAULT_WORDLIST_PATH))
+        # username target x suffixes, appended to the bundled seed
+        expected = seed_count + len(SMART_SUFFIXES)  # 1 discovered username
+        assert repo["wordlist_size"] == expected
+        assert repo["total_attempts"] == expected
+
+
+class TestSmartWordlistValidation:
+    """PLAN 6.3: --smart-wordlist obeys the exactly-one-target rule."""
+
+    def test_smart_wordlist_without_any_target_fails(self, tmp_path):
+        from keychecker.cli import create_parser, validate_args
+
+        key = tmp_path / "k"
+        key.write_text("x")
+        args = create_parser().parse_args([str(key), "--smart-wordlist"])
+        with pytest.raises(SystemExit) as exc:
+            validate_args(args)
+        assert exc.value.code == 1
+
+    def test_smart_wordlist_with_no_validate_fails(self, tmp_path):
+        from keychecker.cli import create_parser, validate_args
+
+        key = tmp_path / "k"
+        key.write_text("x")
+        args = create_parser().parse_args(
+            [str(key), "--no-validate", "--smart-wordlist"]
+        )
+        with pytest.raises(SystemExit) as exc:
+            validate_args(args)
+        assert exc.value.code == 1

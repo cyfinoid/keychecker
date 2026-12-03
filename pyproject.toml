@@ -48,6 +48,9 @@ keychecker = "keychecker.cli:main"
 [tool.setuptools.packages.find]
 include = ["keychecker*"]
 
+[tool.setuptools.package-data]
+keychecker = ["data/*.txt"]
+
 # Lint tooling switched from flake8+black to ruff.
 # Initial switch proposed in cyfinoid/keychecker#5 by @prgyn8 (PragyanTiwari);
 # adapted here with a config matching the previous flake8 gate (.flake8, now

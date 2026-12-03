@@ -195,7 +195,7 @@ class ServerValidator:
         self,
         private_key_path: str,
         server_name: str,
-        wordlist_path: str,
+        wordlist: Any,
         manual_orgs: Optional[List[str]] = None,
         discover_via_api: bool = True,
     ) -> Dict[str, Any]:
@@ -205,7 +205,10 @@ class ServerValidator:
         Args:
             private_key_path: Path to SSH private key
             server_name: Server to discover repositories on
-            wordlist_path: Path to wordlist file with candidate repository names
+            wordlist: Path to a wordlist file with candidate repository
+                names, or an already-resolved list of names (PLAN 6.3/6.7 —
+                the CLI merges discovery files, the bundled seed list and
+                generated candidates before calling this)
             manual_orgs: Org names supplied by the user (merged with discovery)
             discover_via_api: When False, skip automatic org discovery
 
@@ -220,12 +223,15 @@ class ServerValidator:
 
         provider = self.providers[server_name.lower()]
 
-        # Load wordlist
-        try:
-            with open(wordlist_path, "r") as f:
-                repo_names = [line.strip() for line in f if line.strip()]
-        except FileNotFoundError:
-            raise FileNotFoundError(f"Wordlist not found: {wordlist_path}")
+        # Wordlist: an already-resolved list of names, or a file path
+        if isinstance(wordlist, list):
+            repo_names = wordlist
+        else:
+            try:
+                with open(wordlist, "r") as f:
+                    repo_names = [line.strip() for line in f if line.strip()]
+            except FileNotFoundError:
+                raise FileNotFoundError(f"Wordlist not found: {wordlist}")
 
         # Use the provider's repository discovery method
         return cast(

@@ -500,6 +500,7 @@ class BaseGitProvider(ABC):
             "organizations": [],
             "manual_organizations": list(manual_orgs),
             "accessible_repositories": [],
+            "wordlist_size": len(repo_names),
             "total_attempts": 0,
             "successful_attempts": 0,
             "failed_attempts": 0,
