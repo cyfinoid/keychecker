@@ -148,11 +148,6 @@ class OutputFormatter:
                     ):  # Default to True for backward compatibility
                         if result_data.get("username"):
                             lines.append(f"- {server}: {result_data['username']} ✅")
-                        elif result_data.get("requires_repo_path"):
-                            lines.append(
-                                f"- {server}: auth success, "
-                                f"username=? (repo path required)"
-                            )
                         else:
                             lines.append(f"- {server}: authenticated ✅")
                     else:
@@ -307,11 +302,6 @@ class OutputFormatter:
             ):  # Default to True for backward compatibility
                 if result.get("username"):
                     lines.append(f"- {server_name}: {result['username']} ✅")
-                elif result.get("requires_repo_path"):
-                    lines.append(
-                        f"- {server_name}: auth success, "
-                        f"username=? (repo path required)"
-                    )
                 else:
                     lines.append(f"- {server_name}: authenticated ✅")
             else:
@@ -421,10 +411,6 @@ class OutputFormatter:
                 ):  # Default to True for backward compatibility
                     if result_data.get("username"):
                         lines.append(f"- {server}: {result_data['username']} ✅")
-                    elif result_data.get("requires_repo_path"):
-                        lines.append(
-                            f"- {server}: auth success, username=? (repo path required)"
-                        )
                     else:
                         lines.append(f"- {server}: authenticated ✅")
                 else:

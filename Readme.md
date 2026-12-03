@@ -323,7 +323,7 @@ Insights: local_user=user, host=hostname
 Validation:
 - github: username=john_doe ✅
 - gitlab: username=jane_smith ✅
-- bitbucket: auth success, username=? (repo path required)
+- bitbucket: authenticated ✅
 - huggingface: username=anantshri ✅
 ```
 

@@ -48,7 +48,6 @@ class TestBuildCsvRow:
             "azuredevops": {
                 "reachable": True,
                 "authenticated": True,
-                "requires_repo_path": True,
             },
         }
         row = self.formatter.build_csv_row("id", "SHA256:xyz", results)

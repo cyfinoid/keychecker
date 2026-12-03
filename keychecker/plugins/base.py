@@ -10,19 +10,14 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Dict, Any, List, Optional, Tuple
 
+from tqdm import tqdm
+
 # ``UseKeychain`` is a macOS-only OpenSSH option. On Linux and other platforms
 # the ssh client rejects unknown options with
 # "command-line: line 0: Bad configuration option: usekeychain", which aborts
 # the handshake before authentication and surfaces as a false "authentication
 # failed". Only emit the option when running on macOS.
 _IS_MACOS = sys.platform == "darwin"
-
-try:
-    from tqdm import tqdm
-
-    HAS_TQDM = True
-except ImportError:
-    HAS_TQDM = False
 
 
 @dataclass
@@ -90,8 +85,8 @@ class BaseGitProvider(ABC):
         self.timeout = timeout
         self.concurrency = concurrency
         self.semaphore = asyncio.Semaphore(concurrency)
-        self.show_progress = show_progress and HAS_TQDM
-        self._progress_enabled = show_progress and HAS_TQDM
+        self.show_progress = show_progress
+        self._progress_enabled = show_progress
 
     @abstractmethod
     async def validate_key(self, private_key_path: str) -> Dict[str, Any]:

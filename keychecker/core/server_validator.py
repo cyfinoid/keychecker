@@ -121,14 +121,6 @@ class ServerValidator:
             ),
         }
 
-    def get_supported_servers(self) -> List[str]:
-        """Get list of supported server names."""
-        return list(self.providers.keys())
-
-    def add_provider(self, name: str, provider: Any) -> None:
-        """Add a custom provider plugin."""
-        self.providers[name] = provider
-
     def add_custom_servers(
         self,
         specs: List[Dict[str, Any]],
@@ -174,44 +166,6 @@ class ServerValidator:
             )
             names.append(name)
         return names
-
-    async def validate_servers(
-        self, private_key_path: str, server_names: List[str]
-    ) -> Dict[str, Any]:
-        """
-        Validate SSH key against multiple servers using plugins.
-
-        Args:
-            private_key_path: Path to SSH private key
-            server_names: List of server names to validate against
-
-        Returns:
-            Dictionary with validation results for each server
-        """
-        results = {}
-
-        # Create validation tasks using plugins
-        tasks = []
-        for server_name in server_names:
-            if server_name.lower() in self.providers:
-                provider = self.providers[server_name.lower()]
-                task = provider.validate_key(private_key_path)
-                tasks.append((server_name, task))
-
-        # Execute validations concurrently
-        for server_name, task in tasks:
-            try:
-                result = await task
-                results[server_name] = result
-            except Exception as e:
-                results[server_name] = {
-                    "reachable": False,
-                    "error": str(e),
-                    "username": None,
-                    "authenticated": False,
-                }
-
-        return results
 
     async def validate_servers_streaming(
         self, private_key_path: str, server_names: List[str]

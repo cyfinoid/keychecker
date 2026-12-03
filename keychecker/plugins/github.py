@@ -6,19 +6,14 @@ import asyncio
 import re
 from typing import Dict, Any, List, Optional
 
+import aiohttp
+
 from .base import (
     BaseGitProvider,
     ServerConfig,
     build_repo_url,
     custom_server_display_name,
 )
-
-try:
-    import aiohttp
-
-    HAS_AIOHTTP = True
-except ImportError:
-    HAS_AIOHTTP = False
 
 
 class GitHubProvider(BaseGitProvider):
@@ -115,17 +110,16 @@ class GitHubProvider(BaseGitProvider):
         """
         Discover GitHub organizations the user belongs to.
 
-        Uses GitHub API if available, falls back to heuristic approach.
+        Uses GitHub API, falls back to heuristic approach on failure.
         """
         # Try API-based discovery first
-        if HAS_AIOHTTP:
-            try:
-                api_orgs = await self._get_user_organizations_via_api(username)
-                if api_orgs:
-                    return api_orgs
-            except Exception:
-                # Fall back to heuristic approach if API fails
-                pass  # nosec B110
+        try:
+            api_orgs = await self._get_user_organizations_via_api(username)
+            if api_orgs:
+                return api_orgs
+        except Exception:
+            # Fall back to heuristic approach if API fails
+            pass  # nosec B110
 
         # Fallback: Heuristic approach
         return await self._discover_organizations_heuristic(private_key_path, username)
@@ -140,9 +134,6 @@ class GitHubProvider(BaseGitProvider):
         Returns:
             List of organization names
         """
-        if not HAS_AIOHTTP:
-            return []
-
         url = f"{self.api_base_url}/users/{username}/orgs"
         headers = {
             "Accept": "application/vnd.github.v3+json",
@@ -235,7 +226,9 @@ class GitHubProvider(BaseGitProvider):
         Override to include GitHub API-specific information.
         """
         manual_orgs = manual_orgs or []
-        api_available = HAS_AIOHTTP
+        # aiohttp is a hard dependency, so the API path is always available;
+        # the field stays in the JSON for backward compatibility.
+        api_available = True
         api_token_provided = bool(self.api_token)
         try:
             # Step 1: Identify username
@@ -258,15 +251,14 @@ class GitHubProvider(BaseGitProvider):
             if discover_via_api and username:
                 base_method = "heuristic"
                 # Try API-based discovery first
-                if HAS_AIOHTTP:
-                    try:
-                        api_orgs = await self._get_user_organizations_via_api(username)
-                        if api_orgs:
-                            discovered = api_orgs
-                            base_method = "api"
-                    except Exception:
-                        # Fall back to heuristic approach if API fails
-                        pass  # nosec B110
+                try:
+                    api_orgs = await self._get_user_organizations_via_api(username)
+                    if api_orgs:
+                        discovered = api_orgs
+                        base_method = "api"
+                except Exception:
+                    # Fall back to heuristic approach if API fails
+                    pass  # nosec B110
 
                 # If API didn't work, try heuristic
                 if not discovered:
@@ -328,7 +320,8 @@ class GitHubProvider(BaseGitProvider):
 
         # Add GitHub-specific metadata
         results["provider"] = "github"
-        results["api_available"] = HAS_AIOHTTP
+        # aiohttp is a hard dependency; field kept for JSON compatibility.
+        results["api_available"] = True
         results["api_token_provided"] = self.api_token is not None
 
         # Describe how the org list was assembled: manual-supplied orgs vs
@@ -338,7 +331,7 @@ class GitHubProvider(BaseGitProvider):
             org not in manual for org in results.get("organizations", [])
         )
         if discover_via_api:
-            base_method = "api" if (HAS_AIOHTTP and discovered_present) else "heuristic"
+            base_method = "api" if discovered_present else "heuristic"
         else:
             base_method = None
         results["discovery_method"] = self._org_discovery_method(
@@ -360,94 +353,6 @@ class GitHubProvider(BaseGitProvider):
         if self._session:
             await self._session.close()
             self._session = None
-
-    async def get_user_public_repositories(self, username: str) -> List[str]:
-        """
-        Get list of user's public repositories (for future API integration).
-
-        Currently returns empty list as we're not using GitHub API.
-        In future versions, this could integrate with GitHub API.
-        """
-        # Placeholder for future GitHub API integration
-        # This would require authentication tokens
-        return []
-
-    async def enhanced_organization_discovery(
-        self, private_key_path: str, username: str
-    ) -> Dict[str, Any]:
-        """
-        Enhanced organization discovery with more sophisticated techniques.
-
-        This method could be expanded to use:
-        1. GitHub API (when tokens are available)
-        2. Social engineering patterns
-        3. Common corporate naming conventions
-        4. Domain-based organization guessing
-        """
-        orgs = await self.discover_organizations(private_key_path, username)
-
-        return {
-            "organizations": orgs,
-            "discovery_method": "heuristic",
-            "confidence": "medium" if orgs else "low",
-            "suggestions": [
-                f"Try common corporate patterns like: {username}-corp, {username}-inc",
-                f"Check if {username} matches any known organization names",
-                "Consider using GitHub API tokens for more accurate org discovery",
-            ],
-        }
-
-    def get_repository_insights(self, repo_info: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Provide GitHub-specific insights about discovered repositories.
-        """
-        insights: Dict[str, Any] = {
-            "potential_secrets": [],
-            "security_concerns": [],
-            "recommendations": [],
-        }
-
-        repo_name = repo_info.get("repository", "").lower()
-
-        # Check for potentially sensitive repository names
-        sensitive_patterns = [
-            "secret",
-            "private",
-            "internal",
-            "config",
-            "env",
-            "key",
-            "cert",
-            "password",
-            "token",
-            "credential",
-            "auth",
-            "vault",
-            "backup",
-        ]
-
-        for pattern in sensitive_patterns:
-            if pattern in repo_name:
-                insights["potential_secrets"].append(
-                    f"Repository name contains '{pattern}' - may contain sensitive data"
-                )
-
-        # Security recommendations
-        if repo_info.get("type") == "organization":
-            insights["security_concerns"].append(
-                "Organization repository access detected"
-            )
-            insights["recommendations"].append("Review organization member permissions")
-
-        insights["recommendations"].extend(
-            [
-                "Audit repository contents for secrets",
-                "Check commit history for sensitive data",
-                "Verify repository access permissions",
-            ]
-        )
-
-        return insights
 
 
 class GitHubEnterpriseProvider(GitHubProvider):
