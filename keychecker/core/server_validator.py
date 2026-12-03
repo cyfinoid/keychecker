@@ -3,34 +3,16 @@ Git server validation functionality for GitHub, GitLab, Bitbucket, etc.
 """
 
 import asyncio
-from typing import Dict, Any, Optional, List, AsyncGenerator
+from typing import Dict, Any, Optional, List, AsyncGenerator, cast
 
 from ..plugins import (
-    GitHubProvider,
     GitHubEnterpriseProvider,
-    GitLabProvider,
     GitLabSelfHostedProvider,
-    BitbucketProvider,
-    CodebergProvider,
-    GiteaProvider,
     GiteaSelfHostedProvider,
     GenericSSHProvider,
-    HuggingFaceProvider,
-    AssemblaProvider,
-    AzureDevOpsProvider,
-    BolticProvider,
-    DataOpsProvider,
-    FramagitProvider,
-    GitVerseProvider,
-    LaunchpadProvider,
-    NotABugProvider,
-    SourceHutProvider,
-    CodingProvider,
-    CodeupProvider,
-    GiteeProvider,
-    GitFlicProvider,
 )
 from ..plugins.base import custom_server_display_name
+from ..plugins.registry import provider_classes
 
 # Provider classes usable for custom server targets (--server/--servers-file),
 # keyed by the TYPE segment of the ``[TYPE@]HOST[:PORT]`` specification.
@@ -57,69 +39,21 @@ class ServerValidator:
         self.timeout = timeout
         self.concurrency = concurrency
 
-        # Initialize provider plugins
+        # Built-in providers come from the plugin registry (single source of
+        # truth, PLAN 4.1); every provider shares the same constructor
+        # signature apart from GitHub's optional API token.
         self.providers = {
-            "github": GitHubProvider(
-                timeout=timeout,
-                concurrency=concurrency,
-                api_token=github_token,
-                show_progress=show_progress,
-            ),
-            "gitlab": GitLabProvider(
+            name: cls(
                 timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "bitbucket": BitbucketProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "codeberg": CodebergProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "gitea": GiteaProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "huggingface": HuggingFaceProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "dataops": DataOpsProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "assembla": AssemblaProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "boltic": BolticProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "sourcehut": SourceHutProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "notabug": NotABugProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "azuredevops": AzureDevOpsProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "framagit": FramagitProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "gitverse": GitVerseProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "launchpad": LaunchpadProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "coding": CodingProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "codeup": CodeupProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "gitee": GiteeProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
-            "gitflic": GitFlicProvider(
-                timeout=timeout, concurrency=concurrency, show_progress=show_progress
-            ),
+            )
+            for name, cls in provider_classes().items()
         }
+        # GitHub API organization discovery accepts an optional token.
+        # (TODO(Phase 5): token handling becomes registry capability
+        # metadata; this special case disappears.)
+        github_provider = self.providers.get("github")
+        if github_provider is not None:
+            github_provider.api_token = github_token
 
     def add_custom_servers(
         self,
@@ -242,8 +176,11 @@ class ServerValidator:
         provider = self.providers[server_name.lower()]
 
         # Get organization discovery info from the provider
-        return await provider.discover_organizations_only(
-            private_key_path, manual_orgs, discover_via_api
+        return cast(
+            Dict[str, Any],
+            await provider.discover_organizations_only(
+                private_key_path, manual_orgs, discover_via_api
+            ),
         )
 
     async def discover_repositories(
@@ -283,8 +220,11 @@ class ServerValidator:
             raise FileNotFoundError(f"Wordlist not found: {wordlist_path}")
 
         # Use the provider's repository discovery method
-        return await provider.discover_repositories(
-            private_key_path, repo_names, manual_orgs, discover_via_api
+        return cast(
+            Dict[str, Any],
+            await provider.discover_repositories(
+                private_key_path, repo_names, manual_orgs, discover_via_api
+            ),
         )
 
     async def cleanup(self) -> None:

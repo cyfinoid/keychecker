@@ -13,41 +13,17 @@ from typing import Any, Dict, List
 
 from keychecker.core.key_analyzer import SSHKeyAnalyzer
 from keychecker.core.server_validator import ServerValidator
+from keychecker.plugins.registry import DEFAULT_PROVIDER_NAMES, PROVIDER_NAMES
 from keychecker.utils.output import OutputFormatter
 from keychecker import __version__
 
-# Full set of providers, in display order. `--validate all` expands to this.
-ALL_PROVIDERS = [
-    "github",
-    "gitlab",
-    "bitbucket",
-    "codeberg",
-    "gitea",
-    "huggingface",
-    "dataops",
-    "assembla",
-    "boltic",
-    "sourcehut",
-    "notabug",
-    "azuredevops",
-    "framagit",
-    "gitverse",
-    "launchpad",
-    "gitee",
-    "coding",
-    "codeup",
-    "gitflic",
-]
+# Full set of providers, in display order — single source of truth is the
+# plugin registry (PLAN 4.1); these aliases keep the historical names that
+# tests and `--validate` expansion use.
+ALL_PROVIDERS = PROVIDER_NAMES
 
 # Providers validated when neither --validate nor --no-validate is given.
-DEFAULT_PROVIDERS = [
-    "github",
-    "gitlab",
-    "bitbucket",
-    "codeberg",
-    "gitea",
-    "huggingface",
-]
+DEFAULT_PROVIDERS = DEFAULT_PROVIDER_NAMES
 
 # Keyword accepted by --validate to expand to ALL_PROVIDERS.
 ALL_KEYWORD = "all"

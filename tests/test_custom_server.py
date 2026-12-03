@@ -169,6 +169,39 @@ class TestTypeTablesConsistent:
             )
 
 
+class TestRegistrySingleSourceOfTruth:
+    """PLAN 4.1: cli lists and ServerValidator derive from the registry."""
+
+    def test_cli_all_providers_is_registry_order(self):
+        from keychecker.plugins.registry import PROVIDER_NAMES
+
+        assert cli.ALL_PROVIDERS == PROVIDER_NAMES
+
+    def test_cli_defaults_are_registry_defaults(self):
+        from keychecker.plugins.registry import DEFAULT_PROVIDER_NAMES
+
+        assert cli.DEFAULT_PROVIDERS == DEFAULT_PROVIDER_NAMES
+
+    def test_validator_dict_matches_registry_exactly(self):
+        from keychecker.plugins.registry import provider_classes
+
+        validator = ServerValidator(show_progress=False)
+        assert set(validator.providers.keys()) == set(provider_classes().keys())
+        for name, cls in provider_classes().items():
+            assert type(validator.providers[name]) is cls
+
+    def test_every_all_provider_is_a_real_validate_choice(self):
+        parser = create_parser()
+        for name in cli.ALL_PROVIDERS:
+            args = parser.parse_args(["key", "--validate", name])
+            assert args.validate == [name]
+
+    def test_registry_names_are_unique(self):
+        from keychecker.plugins.registry import PROVIDER_NAMES
+
+        assert len(PROVIDER_NAMES) == len(set(PROVIDER_NAMES))
+
+
 class TestDisplayName:
     """Collision-safe registry names."""
 
