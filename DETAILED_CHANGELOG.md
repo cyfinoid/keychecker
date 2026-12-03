@@ -9,6 +9,75 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 6 (part 1): rate-limit awareness, smart wordlists, bundled wordlist
+
+**Summary:** PLAN 6.1, 6.3 and 6.7 implemented and tested (361 tests, 79%
+branch coverage). The new tests caught **two more bugs in freshly written
+code**: a missing `import asyncio` in github.py (the rate-limit retry
+raised NameError that the method's own `except` silently swallowed —
+diagnosed via `PYTHONDONTWRITEBYTECODE`-aware instrumentation after a
+confusing silent-return investigation), and an infinite retry loop when a
+429 arrived without usable `Retry-After`/`X-RateLimit-Reset` headers (the
+attempt counter only incremented when a wait was schedulable).
+
+**Changes:**
+- `github.py` (6.1): `_get_user_organizations_via_api` retry loop —
+  403/429 consumes ONE bounded retry: wait from `Retry-After` (seconds) or
+  `X-RateLimit-Reset` (epoch), capped at 60s (`_rate_limit_wait`); second
+  hit or missing headers → `rate_limited = True`, honest empty result.
+  `discover_organizations_only` surfaces `rate_limited` + a note
+  suggesting `--github-token`. `import asyncio` restored (lost in the
+  Phase 2 dead-code pass when github.py legitimately had no asyncio
+  usage — today's rate-limit code reintroduced the need).
+- `keychecker/wordlist.py` (new, 6.3/6.7): `resolve_wordlist` —
+  discovery file (or packaged `data/default_wordlist.txt` seed list when
+  no file) + `--smart-wordlist` candidates (`{target}-{suffix}` × 30
+  suffixes from discovered username/orgs), deduplicated, file entries
+  first.
+- `keychecker/data/default_wordlist.txt` (new): 43 generic repository-name
+  seeds; shipped via MANIFEST.in + `[tool.setuptools.package-data]`.
+- `cli.py`: `--smart-wordlist` flag; discovery mode triggers on
+  `--discovery` OR `--smart-wordlist`; wordlist resolved via
+  `resolve_wordlist(args.discovery, args.smart_wordlist, org_targets)`
+  (targets = discovered username + orgs + manual orgs) and passed as a
+  LIST; `--org`/`--no-org-discovery` accept the smart-wordlist source.
+- `server_validator.discover_repositories`: wordlist param accepts a
+  path OR a pre-resolved list. `base.discover_repositories` results gain
+  `wordlist_size`.
+- Tests +14: rate-limit matrix (success/404/retry-then-success/give-up/
+  cap-60s/reset-header/other-error/JSON-surfacing), wordlist resolution
+  (bundled seed, merge/dedupe, candidates), CLI validation rules,
+  smart-wordlist e2e (wordlist_size == seed + suffixes).
+
+**Commands:**
+- `pytest tests/ -q --cov=keychecker` → 361 passed, 79% (floor 74);
+  ruff/mypy clean; aidc-scan clean.
+
+**Verification:**
+- Rate-limit retry proven by the suite: retry-then-success waits exactly
+  the header value (fake sleep recorder), cap enforced at 60s.
+- Fresh-eyes subagent review: **no REAL findings**; loop traces for six
+  banner sequences verified, asyncio audit clean across all files, cap
+  enforced on both headers, dedupe order verified. 6 MINORs — all
+  addressed: (1) note wording "rate limited or forbidden" (GitHub uses
+  403 for both); (2) retry-request failure no longer drops the
+  rate-limit signal (`limited_seen` tracked); (3) test hardening —
+  reset-header cap, negative/garbage header values; (4) stale CLI error
+  text updated to mention --smart-wordlist; (5) empty resolved wordlist
+  warns on stderr; (6) zero-target --smart-wordlist validation tests
+  added. Post-fix gates: 365 passed, ruff/mypy clean, aidc-scan clean;
+  review record refreshed per AGENTS.md.
+
+**Notes:**
+- The rate-limit wait is capped — a server demanding 3600s waits is
+  treated as still-limited rather than stalling the CLI.
+- Remaining Phase 6: 6.2 public-repo filtering, 6.4 server auto-detect,
+  6.5/6.6 platform decisions, 6.8 SSH config support.
+
+
+
+---
+
 ## 2026-12-03 — Phase 5 org discovery: capability metadata, token-gated APIs, schema_version
 
 **Summary:** PLAN Phase 5 executed. The plan's core assumption — that the

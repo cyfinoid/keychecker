@@ -12,6 +12,19 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- Rate-limit awareness for GitHub API org discovery (PLAN 6.1): a 403/429
+  response with `Retry-After` or `X-RateLimit-Reset` triggers one bounded
+  wait-and-retry (wait capped at 60s); persistent limiting is reported
+  honestly in `--json` (`"rate_limited": true` plus a note suggesting
+  `--github-token`).
+- `--smart-wordlist` (PLAN 6.3): augments the repository wordlist with
+  candidates generated from the discovered username/organizations
+  (acme → acme-backup, acme-docs, acme-internal, …), merged and
+  deduplicated after the discovery file.
+- Bundled default wordlist (PLAN 6.7): repository discovery works without
+  a user-supplied file — `--smart-wordlist` alone probes a packaged seed
+  list plus generated candidates; `repository_discovery` results now
+  report `wordlist_size`.
 - Organization-discovery tokens: `--gitea-token` / `--codeberg-token` /
   `--gitee-token` (or `GITEA_TOKEN` / `CODEBERG_TOKEN` / `GITEE_TOKEN`
   env vars). Live probing (2026-12-03) showed the Gitea/Forgejo-family
@@ -41,6 +54,8 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Changed
 
+- `--org` / `--no-org-discovery` also accept `--smart-wordlist` as the
+  repository-discovery source (previously `--discovery` only).
 - Honest org-discovery reporting: providers without a capability skip the
   discovery call entirely and `discovery_method` no longer claims
   "heuristic" when auto-discovery never ran (a manual-org run against a
