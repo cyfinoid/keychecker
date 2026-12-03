@@ -87,6 +87,11 @@ configuration is **env-in**, results are **exit-code-out**:
 Exit codes: `0` ok · `1` license conflict (fail mode) · `2` missing tool /
 usage error.
 
+**Repository policy:** generated SBOMs are **not committed** (`sbom/` is
+gitignored). They are produced by the `sbom.yml` workflow on every push/PR
+and uploaded as workflow artifacts, so any release can be audited without
+carrying ~1.2 MB of regenerable JSON in git history.
+
 ## Reporting vulnerabilities
 
 Please report security issues privately via
