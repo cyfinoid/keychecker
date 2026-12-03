@@ -4,6 +4,7 @@ Base plugin interface for Git hosting providers.
 
 import asyncio
 import re
+import shlex
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -481,8 +482,9 @@ class BaseGitProvider(ABC):
                 stderr=asyncio.subprocess.PIPE,
                 env={
                     "GIT_SSH_COMMAND": (
-                        f"ssh -i {private_key_path} -T -F /dev/null "
-                        f"-o StrictHostKeyChecking=no -o ConnectTimeout={self.timeout} "
+                        f"ssh -i {shlex.quote(private_key_path)} -T -F /dev/null "
+                        f"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+                        f"-o ConnectTimeout={self.timeout} "
                         f"-o IdentitiesOnly=yes "
                         # UseKeychain is macOS-only (see _IS_MACOS note).
                         f"{'-o UseKeychain=no ' if _IS_MACOS else ''}"
@@ -511,11 +513,15 @@ class BaseGitProvider(ABC):
         Returns:
             Username if found, None otherwise
         """
-        # Common username extraction patterns
+        # Common username extraction patterns. The "authenticated as USER"
+        # shape must be matched by its specific pattern first — the generic
+        # fallback below is non-greedy and would otherwise capture the
+        # literal word "as" (plan 1.7 follow-up).
         patterns = [
             r"Hi (\w+)!",
             r"Hello (\w+)",
             r"Welcome to .*, @?(\w+)!?",
+            r"successfully authenticated as (\w+)",
             r"successfully authenticated.*?(\w+)",
         ]
 

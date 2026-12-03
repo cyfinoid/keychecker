@@ -100,7 +100,12 @@ class AzureDevOpsProvider(BaseGitProvider):
         """
         Test Azure DevOps repository access.
 
-        Azure DevOps SSH URLs follow: git@ssh.dev.azure.com:v3/{org}/{project}/{repo}
+        Azure DevOps SSH URLs follow:
+        ``git@ssh.dev.azure.com:v3/{org}/{project}/{repo}`` — three path
+        segments (per Microsoft's SSH documentation; re-verify against the
+        official docs when working on PLAN task 6.5/6.6). Discovery only
+        supplies an owner and a repo name, so ``owner`` must be the
+        compound ``organization/project`` to produce a valid 3-segment URL.
         """
         repo_url = f"git@ssh.dev.azure.com:v3/{owner}/{repo_name}"
         return await self._run_git_ls_remote(private_key_path, repo_url)
