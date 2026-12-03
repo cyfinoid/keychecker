@@ -9,6 +9,173 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — PLAN execution kickoff: single-release model + phase-1 correctness batch
+
+**Summary:** PLAN.md restructured to the maintainer's execution model (ONE
+version upgrade at the end, incremental task-group commits signed by the
+maintainer), then Phase 1 executed: the `GIT_SSH_COMMAND` quoting fix, the
+hermetic test-fixture migration (suite green on a fresh clone), the Azure
+DevOps contract fix (+ a latent username-extraction bug found by the new
+tests), `CONTRIBUTING.md` + `docs/security.md`, README reconciliation, and
+`examples/demo.py` repair.
+
+**Changes:**
+- `PLAN.md`: release mapping (v1.7.1…v1.11.0) collapsed to one version bump
+  via `scripts/version.sh` after all phases; phase headers lose version
+  tags; sequencing graph ends in "version bump".
+- `keychecker/plugins/base.py`: (1) `_run_git_ls_remote` now wraps
+  `private_key_path` with `shlex.quote()` in the `GIT_SSH_COMMAND` f-string
+  — unquoted paths with spaces/metacharacters broke discovery; (2)
+  `_extract_username_from_banner` gains a specific
+  `successfully authenticated as (\w+)` pattern before the generic
+  non-greedy fallback, which captured the literal word "as" on ADO-style
+  banners (found by the new tests).
+- `keychecker/plugins/azuredevops.py`: `test_repository_access` docstring
+  documents the `owner = organization/project` compound requirement for
+  valid `v3/{org}/{project}/{repo}` URLs. Behavior unchanged; **web search
+  was unavailable, so the URL shape is NOT yet verified against Microsoft
+  docs — flagged for the PLAN 6.5/6.6 verification step**, not silently
+  treated as confirmed.
+- Tests: new `tests/conftest.py` (session-scoped `ed25519_key_file`,
+  generated with cryptography, mode 0600); `test_custom_server.py` /
+  `test_json_output.py` / `test_cli.py` no longer reference the gitignored
+  `test_keys/` dir (autouse fixture injection to keep signatures stable);
+  new `tests/test_providers.py` seeds the Phase 3 safety net (ADO URL
+  contract + banner classification); regression test for the quoting fix
+  (paths with spaces / `;` / `$(...)` recovered as one argv token via
+  `shlex.split`).
+- Docs: `CONTRIBUTING.md` (setup, workflow, hermetic-test + changelog
+  conventions, provider checklist), `docs/security.md` (threat model,
+  in-memory key handling, MITM tradeoff disclosure, scanner matrix, SBOM
+  env-in/exit-code-out contract that `sbom.yml` references),
+  `Readme.md` (Security Notes disclose disabled host-key verification +
+  link; Roadmap section replaced by shipped/planned status → PLAN.md;
+  "repositorywrite" typo fixed), `examples/demo.py` (current
+  `--validate`/`--discovery` flags replace removed `--discover-repos`/
+  `--wordlist`, step 5→4, mkstemp + fchmod 0600, unused import/variable
+  removed).
+- Fresh-eyes review findings, fixed: (1) `GIT_SSH_COMMAND` set
+  `StrictHostKeyChecking=no` but NOT `UserKnownHostsFile=/dev/null`, so
+  `git ls-remote` persisted provider host keys into the user's real
+  `~/.ssh/known_hosts` while the new security doc claimed otherwise —
+  option added (and asserted in the test), making code and doc agree;
+  (2) new tests used `/tmp/...` literals → bandit B108 (Medium) findings;
+  paths now derived from `tmp_path`; (3) CHANGELOG had duplicate empty
+  Changed/Fixed skeletons under [Unreleased] — merged; (4) docs/security.md
+  permissions claim reworded (sbom.yml grants `contents: read`, not `{}`);
+  (5) CONTRIBUTING gate wording matches reality (bandit/pip-audit warn,
+  not fail).
+
+**Commands:**
+- `.venv/bin/python -m pytest tests/ -q` → 162 passed (155 + 7 new).
+- Hermeticity proof: `mv test_keys /tmp/opencode/test_keys_backup &&
+  pytest -q` → 156 passed (pre-test_providers count); directory restored.
+- `ruff format --check` + `ruff check` (keychecker/ tests/ examples/) →
+  clean; `mypy keychecker/` → clean; `python examples/demo.py` → runs,
+  0600 key, correct hints.
+- `aidc-scan` → semgrep/gitleaks clean.
+
+**Verification:**
+- Full suite green with `test_keys/` absent (fresh-clone equivalence);
+  162 tests after the review fixes.
+- New tests cover: quoting round-trip + known_hosts non-persistence, ADO
+  URL shapes, ADO banner classes (success/denied/unreachable/unknown),
+  username extraction on the "authenticated as" shape.
+- `aidc-scan`: first pass flagged bandit B108 (Medium) on the new tests'
+  `/tmp` literals — fixed by deriving paths from `tmp_path`; re-scan clean
+  (semgrep + gitleaks + bandit). My earlier "scan clean" note referred to
+  semgrep/gitleaks only and initially missed this — corrected here.
+
+**Notes:**
+- Azure DevOps banner text and URL format still deserve an
+  official-docs check when network research is available (recorded in the
+  code comment; tracked via PLAN 6.5/6.6).
+- Commit boundaries for this batch (maintainer signs): (1) PLAN.md,
+  (2) base.py + azuredevops.py + test_providers.py, (3) conftest + the
+  three rewired test files, (4) CONTRIBUTING/docs/README/demo, (5)
+  changelogs + session log.
+
+---
+
+## 2026-12-03 — Improvement plan (PLAN.md)
+
+**Summary:** Full-project review (architecture, tests, CI, packaging, docs,
+security posture) followed by a maintainer-accepted, phased improvement plan
+committed as `PLAN.md`. Planning only — no behavior change.
+
+**Findings that shaped the plan:**
+- `GIT_SSH_COMMAND` in `keychecker/plugins/base.py:484` interpolates the key
+  path unquoted into a shell string (breaks on paths with spaces).
+- Test suite is broken on a fresh clone: three test files reference
+  `test_keys/`, which is gitignored and untracked.
+- Doc rot: README links a missing `CONTRIBUTING.md`, claims a `docs/` tree
+  that doesn't exist (while `sbom.yml` references `docs/security.md`), keeps
+  a stale "OIDC Publication" roadmap item (trusted publishing shipped in
+  1.7.0), and `examples/demo.py` documents removed flags.
+- Unused `asyncssh` dependency; dead code in `server_validator.py`,
+  `github.py`, `utils/output.py`; `scripts/test.sh` claims coverage but runs
+  bare pytest; ~1.2 MB of generated SBOMs committed; 16 of 19 providers
+  untested; `validate_key` bodies copy-pasted across all providers; no
+  single source of truth for the provider list (5 places to touch).
+
+**Plan structure (see PLAN.md for task tables and acceptance criteria):**
+Phase 1 correctness/docs (v1.7.1) → Phase 2 hygiene (v1.8.0) → Phase 3
+provider test safety net → Phase 4 behavior-preserving architecture refactor
+(v1.8.0) → Phase 5 org discovery (v1.9.0) → Phase 6 discovery features
+(v1.9/v1.10) → Phase 7 CI/tooling (continuous). Ordering is deliberate:
+tests before refactor, dead-code removal before refactor, registry before
+org-discovery capabilities.
+
+**Commands:**
+- `git log --oneline -20`, full repo tree walk, `cat pyproject.toml`,
+  `scripts/test.sh` review, workflow reviews.
+- Explore subagent deep-dive over `keychecker/`, `tests/`, `.github/`,
+  `scripts/`, packaging and docs; claims re-verified directly
+  (`grep asyncssh`, `git ls-files test_keys/`, `GIT_SSH_COMMAND` snippet).
+
+**Verification:**
+- `PLAN.md` renders as valid Markdown; task tables reference real file:line
+  anchors confirmed during review.
+
+**Notes:**
+- `Readme.md`'s Roadmap section intentionally left untouched for now; PLAN.md
+  supersedes it and Phase 1 will reconcile the two.
+- Addendum (same-day follow-up audit, "anything missing from the roadmap?"):
+  README roadmap vs PLAN.md gap analysis found four uncovered items — AWS
+  CodeCommit and Google Cloud Source Repositories (likely closed to new
+  customers; implement-or-reject decision recorded as task 6.5, web search
+  unavailable so official-source verification is a mandatory step), the
+  vague "enterprise platforms" item (scoped as task 6.6: Bitbucket Data
+  Center / Azure DevOps Server vs the existing generic parser), and the
+  capabilities half of "host discovery" (folded into 6.4). Roadmap itself
+  was also missing six items, now in PLAN.md's new "Backlog" section:
+  FIDO2/sk key support (verified gap — cryptography 50.0.2 raises
+  UnsupportedAlgorithm for both sk private key types and the analyzer's
+  generic except swallows it, aborting the run before validation that
+  `ssh -i` would handle fine; recommended promotion into Phase 6), PuTTY
+  PPK format, batch/directory mode, bundled default wordlist, JSON
+  `schema_version`, and SSH config/proxy support. PLAN.md now carries a
+  full roadmap-reconciliation table as the source of truth for Phase 1's
+  README fix.
+- Addendum 2 (same-day decision): maintainer accepted scheduling all six
+  backlog items. Disposition: `schema_version` → 5.5 (v1.9.0, ships with the
+  first JSON contract change); bundled wordlist → 6.7 and SSH config/proxy →
+  6.8 (v1.10.0); FIDO2/sk keys → 8.1, PuTTY PPK → 8.2, batch/directory mode
+  → 8.3 in a new Phase 8 "Key-format coverage & batch workflow" (v1.11.0,
+  executing after Phase 6 so batch mode composes with the discovery
+  features). 8.1 flagged as pull-forward eligible — it depends only on
+  Phase 3's test patterns, not the refactor, and is the only scheduled item
+  fixing a live correctness bug. PLAN.md's backlog section replaced by a
+  promotion-record table; release mapping extended to v1.11.0.
+- Addendum 3 (same-day): maintainer collapsed the multi-release mapping —
+  all phases land under ONE version upgrade at the end (suggested 1.8.0),
+  delivered as incremental task-group commits that the maintainer reviews
+  and signs personally (`git commit -S`). PLAN.md phase headers no longer
+  carry version tags; the sequencing graph ends in a version-bump step via
+  `scripts/version.sh`.
+
+---
+
 ## 2026-12-03 — Release prep: 1.7.0
 
 **Summary:** Version bumped 1.6.0 → 1.7.0 for release; CHANGELOG's

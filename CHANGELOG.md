@@ -12,13 +12,54 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- `PLAN.md`: a phased improvement plan (8 phases — correctness fixes,
+  hygiene, provider test safety net, architecture refactor, organization
+  discovery, discovery features, key-format coverage and batch mode, CI
+  expansion) executed as incremental commits under a single upcoming
+  version upgrade; supersedes the README roadmap as the working backlog.
+- `CONTRIBUTING.md`: setup, workflow, test conventions (hermetic, faked
+  network), changelog rules, and provider add-checklist.
+- `docs/security.md`: data-handling notes (in-memory key processing, the
+  intentional `StrictHostKeyChecking=no` MITM tradeoff, banner/token
+  handling), the repository's supply-chain automation matrix, and the
+  env-in/exit-code-out SBOM pipeline contract referenced by
+  `.github/workflows/sbom.yml`.
+
 ### Changed
+
+- The test suite is hermetic: private-key fixtures are generated in-test
+  (`tests/conftest.py`, session-scoped, mode 0600). The gitignored
+  `test_keys/` directory is no longer required — `pytest` now passes on a
+  fresh clone.
+- `examples/demo.py` updated to the current CLI (`--validate` /
+  `--discovery`; the removed `--discover-repos`/`--wordlist` flags were
+  still documented), writes its demo key with 0600 permissions, fixes step
+  numbering, and passes ruff.
+- `Readme.md` reconciled with reality: Security Notes now disclose the
+  disabled host-key verification and link `docs/security.md`; the Roadmap
+  section is replaced by shipped/planned status pointing at `PLAN.md`
+  (stale "OIDC Publication" item removed — trusted publishing shipped in
+  1.7.0); project-structure tree now matches the tree (`docs/` exists).
+
+### Fixed
+
+- Repository discovery (`git ls-remote`): the private key path is now
+  shell-quoted in `GIT_SSH_COMMAND`, so key paths containing spaces or
+  shell metacharacters no longer break (or hijack) the ssh command.
+- Username extraction for "successfully authenticated as USER" banners
+  (e.g. Azure DevOps): a specific pattern now runs before the generic
+  fallback, which non-greedily captured the literal word "as".
+- Azure DevOps `test_repository_access`: documents that `owner` must be
+  the compound `organization/project` to form a valid
+  `v3/{org}/{project}/{repo}` SSH URL (behavior unchanged, contract now
+  explicit and tested; pending re-verification against Microsoft docs).
+- Repository discovery via `git ls-remote` now also passes
+  `UserKnownHostsFile=/dev/null`, matching the direct-ssh path — provider
+  host keys are no longer persisted into the user's real `~/.ssh/known_hosts`.
 
 ### Deprecated
 
 ### Removed
-
-### Fixed
 
 ### Security
 
