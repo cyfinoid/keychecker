@@ -344,10 +344,15 @@ Found 3 accessible repositories:
 
 ## 🔐 Security Notes
 
-- **Read-only operations**: No repositorywrite operations performed
+- **Read-only operations**: No repository write operations performed
 - **Local processing**: Private keys are processed in-memory, never uploaded
 - **Authorized use only**: Only use against keys you own or are authorized to test
 - **SSH handshake logging**: Some providers may log SSH connections - use responsibly
+- **Host-key verification is disabled**: validation connections use
+  `StrictHostKeyChecking=no` by design — a scanning tool cannot manage
+  per-host `known_hosts`, which makes validation susceptible to
+  man-in-the-middle attacks on untrusted networks. Full data-handling
+  notes: [docs/security.md](docs/security.md).
 
 ---
 
@@ -461,18 +466,20 @@ See `scripts/README.md` for detailed script documentation.
 
 ## 🗺️ Roadmap
 
-- **Self-hosted environments**: Support for custom GitLab, Bitbucket, and Gitea instances
-- **Arbitrary hosts**: Generic SSH server validation with custom host/port configuration
-- **Host discovery**: Automatic detection of Git server type and capabilities
-- **Cloud Git platforms**: Support for Azure DevOps, AWS CodeCommit, Google Cloud Source Repositories
-- **Enterprise platforms**: Integration with enterprise Git solutions
-- **Public repository filtering**: Skip public repositories during discovery (no point in bruteforcing)
-- **Intelligent wordlists**: Generate repository name candidates based on discovered organizations
-- **Rate limit awareness**: Adaptive discovery speed based on server rate limits
+Active development is tracked in [PLAN.md](PLAN.md) — an eight-phase plan
+covering correctness fixes, provider tests, an architecture refactor,
+organization discovery, discovery features, and key-format coverage
+(FIDO2/sk keys, PuTTY PPK), all landing under one upcoming version upgrade.
 
-### Quality of Life Improvement
+Status of the former roadmap list:
 
-- **OIDC Publication**: Move publication and release to OIDC aware setup
+- ✅ **Self-hosted environments / arbitrary hosts** — shipped in v1.7.0
+  (`--server` / `--servers-file` / `--ssh-user`)
+- ✅ **Azure DevOps** — supported provider
+- ✅ **OIDC publication** — trusted publishing shipped in v1.7.0
+- ▶️ **Host auto-discovery, public-repository filtering, intelligent
+  wordlists, rate-limit awareness, cloud/enterprise platforms** — planned,
+  see [PLAN.md](PLAN.md) (Phases 4–6)
 
 ---
 

@@ -10,7 +10,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from keychecker.core.key_analyzer import SSHKeyAnalyzer
-from keychecker.core.server_validator import ServerValidator
 from keychecker.utils.output import OutputFormatter
 
 
@@ -23,20 +22,23 @@ async def demo():
     print("1. Generating demo Ed25519 key...")
     private_key = ed25519.Ed25519PrivateKey.generate()
 
-    # Save to temporary file
-    with tempfile.NamedTemporaryFile(mode="wb", delete=False, suffix=".key") as f:
+    # Save to a temporary file with 0600 permissions — it IS a private key,
+    # so it must never be world-readable, even briefly.
+    fd, key_path = tempfile.mkstemp(suffix=".key")
+    try:
+        os.fchmod(fd, 0o600)
         pem = private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         )
-        f.write(pem)
-        key_path = f.name
+        os.write(fd, pem)
+    finally:
+        os.close(fd)
 
     try:
         # Initialize components
         analyzer = SSHKeyAnalyzer()
-        validator = ServerValidator(timeout=3)
         formatter = OutputFormatter()
 
         # Analyze the key
@@ -48,13 +50,15 @@ async def demo():
         output = formatter.format_analysis_result(analysis_result)
         print(output)
 
-        # Note: We skip server validation and repository discovery in demo to avoid making actual network calls
-        print("\n5. Demo completed successfully! ✅")
+        # Note: server validation and repository discovery are skipped in
+        # the demo to avoid making actual network calls.
+        print("\n4. Demo completed successfully! ✅")
         print("\nTo test server validation, use:")
         print(f"keychecker -i {key_path} --validate github")
         print("\nTo test repository discovery, use:")
         print(
-            f"keychecker -i {key_path} --discover-repos --server github --wordlist examples/sample_repo_names.txt"
+            f"keychecker -i {key_path} --validate github "
+            f"--discovery examples/sample_repo_names.txt"
         )
 
     except Exception as e:
