@@ -9,6 +9,87 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 3 test safety net: +141 tests, two real bugs caught
+
+**Summary:** PLAN Phase 3 executed. Provider banner/URL matrices for all
+built-ins, OutputFormatter human-path coverage, base.py SSH-internals
+tests, and the default-provider e2e path. Suite grows 162 → 303 tests;
+branch coverage 50.59% → 75% (`fail_under` ratcheted 49 → 74). The new
+tests caught **two real bugs** (both fixed): SSH exit 0 coerced to the
+failure sentinel, and security exit code 4 overwritten by run-outcome
+codes 2/3.
+
+**Changes:**
+- `tests/test_providers.py`: data-driven `PROVIDER_MATRIX` (banner →
+  authenticated/username for 15 providers + azuredevops from Phase 1),
+  shared denied/unreachable/unrecognized classifications,
+  `URL_MATRIX` (ls-remote shape per provider — sourcehut `~owner`,
+  launchpad no `.git`, ADO `v3/` 3-segment compound-owner), HF anonymous
+  + generic-fallback branches, identify_user wrapping, org-stub returns
+  (HuggingFace excluded — it implements real heuristic discovery, noted
+  for 4.4).
+- `tests/test_output.py` (new): format_key_analysis (metadata, no-banner,
+  passphrase flag, deprecation warnings), single/multi validation
+  formatting, repo-discovery grouping (fixtures mirror the real pipeline
+  shape: owner/repository/full_name/type), format_analysis_result combo.
+- `tests/test_base_ssh.py` (new): `_run_ssh_command` argv core options,
+  UseKeychain emitted only when `_IS_MACOS` (parametrized), custom `-p`
+  port, remote command append, timeout path; `_run_git_ls_remote` git
+  argv shape, quoting + known_hosts non-persistence, UseKeychain in
+  GIT_SSH_COMMAND per platform, failure → False.
+- `tests/test_cli.py`: default-provider e2e (no flags → exactly
+  DEFAULT_PROVIDERS validated, JSON asserted), all-unreachable → exit 2,
+  and a real deprecated-key e2e: throwaway 1024-bit DSA key (existing
+  nosec pattern) + unreachable servers → asserts exit 4 wins.
+- `keychecker/plugins/base.py` BUGFIX: `proc.returncode or -1` coerced a
+  legitimate exit 0 into the failure sentinel (falsy 0!) — servers that
+  exit 0 on auth were classified "unknown error" when their banner was
+  unrecognized. Now `proc.returncode if proc.returncode is not None
+  else -1`. Found by the new base-SSH tests returning (0,'','') vs
+  expected (-1,'','') — the fix changes classification only in the
+  unrecognized-banner + exit-0 corner; all provider tests fake
+  `_run_ssh_command` itself, so no provider behavior shifts.
+- `keychecker/cli.py` BUGFIX: exit-code precedence — 2 (all unreachable)
+  and 3 (discovery empty) overwrote 4 (flagged key). Reordered:
+  infrastructure codes set first, security (4) last and wins.
+  Found by the DSA e2e test asserting 4 but getting 2. README exit-code
+  table documents the precedence.
+- `pyproject.toml`: coverage `fail_under` 49 → 74 (measured 75%).
+
+**Commands:**
+- `pytest tests/ -q --cov=keychecker` → 303 passed, gate green, zero
+  warnings (DSA deprecation leak suppressed by wrapping serialization in
+  catch_warnings).
+- `ruff format/check`, `mypy keychecker/` → clean.
+
+**Verification:**
+- Fresh-eyes subagent review of the Phase 3 diff: **no REAL findings**;
+  confirmed both bug fixes genuine and behavior-safe (baseline-reproduced
+  the failures by stashing the diff; checked all 52 `_run_ssh_command`
+  call sites — no caller depends on the old coercion), provider matrix
+  spot-checked against source, hermeticity verified. 4 MINOR wording/
+  fixture issues — all fixed: (1) cli.py "(2) and (3) mutually exclusive"
+  comment overstated — reworded (they can coexist when discovery runs
+  against unreachable servers); (2) CHANGELOG exit-0 wording misattributed
+  the mechanism — rewritten (real effects: unrecognized-banner + exit 0
+  no longer "unknown error"; generic.py's exit-0 branch now reachable);
+  (3) test docstring had the precedence backwards (4 evaluated last,
+  overwrites); (4) dead autouse fixture removed. Session-log title count
+  corrected (+141, not +138).
+
+**Notes:**
+- 21s test hang diagnosed: HuggingFace's discover_organizations is real
+  heuristic discovery (network probes), not a stub — excluded from the
+  stub matrix with an explanatory comment; heuristic dedup lands in 4.4.
+- Output fixtures initially guessed `full_name`/`comment` shapes wrong —
+  the KeyError-driven iterations validated the formatter contracts
+  against the actual pipeline dicts.
+- Commit boundaries (maintainer signs): (1) test_providers, (2)
+  base.py fix + test_base_ssh, (3) test_output, (4) cli.py fix +
+  test_cli + README, (5) ratchet + bookkeeping.
+
+---
+
 ## 2026-12-03 — Phase 2 hygiene batch: asyncssh removal, dead code, real coverage, SBOM policy
 
 **Summary:** PLAN Phase 2 executed. The declared-but-never-imported

@@ -102,8 +102,8 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 skip_covered = false
-# Ratchet: baseline measured at tooling introduction (2026-12-03) = 49.64%
-# branch coverage on Python 3.13 with 16/19 providers untested (PLAN Phase 3
-# raises this). Floor sits under the baseline to tolerate cross-version
-# measurement variance across the 3.10–3.13 CI matrix. Raise over time; never lower.
-fail_under = 49
+# Ratchet: 49% at tooling introduction (2026-12-03) → 75% after the Phase 3
+# provider-test safety net. Floor sits under the measured baseline to
+# tolerate cross-version variance across the 3.10–3.13 CI matrix.
+# Raise over time; never lower.
+fail_under = 74

@@ -83,6 +83,11 @@ confirm no references); `./scripts/test.sh` prints a real coverage table.
 
 ## Phase 3 — Test safety net (before any refactor)
 
+**Status: implemented 2026-12-03 — commit hashes pending maintainer
+signature. 162 → 303 tests; coverage 50.59% → 75% (`fail_under` 74).
+Caught 2 real bugs: SSH exit-0 coercion (`base.py`) and exit-code
+precedence swallowing the security finding (4) (cli.py) — both fixed.**
+
 16 of 19 built-in providers currently have zero tests. The architecture
 refactor in Phase 4 rewrites their shared code paths — that must not happen
 unguarded. Lands as its own commit set between Phases 2 and 4.

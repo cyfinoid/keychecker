@@ -48,10 +48,11 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   and publish workflows; `scripts/setup-dev.sh` simplified);
   `requirements.txt` is trimmed to runtime dependencies.
 - Real coverage tooling: `pytest` now runs with `pytest-cov` (branch
-  mode) behind a `fail_under = 49` ratchet — enforced in
+  mode) behind a `fail_under` ratchet — enforced in
   `scripts/test.sh` and CI; baseline measured at 49.64% branch coverage
   (16/19 providers still untested — Phase 3 raises it; dead-code removal
-  in this release already lifted it to 50.59%).
+  in this release already lifted it to 50.59%). After the Phase 3 safety
+  net the floor is raised to 74 (75% branch coverage, 303 tests).
 - Generated SBOMs are no longer committed: `sbom/` (~1.2 MB of
   regenerable CycloneDX/SPDX JSON) removed from git and gitignored;
   `sbom.yml` already uploads them as workflow artifacts. Policy documented
@@ -72,6 +73,16 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 - Repository discovery via `git ls-remote` now also passes
   `UserKnownHostsFile=/dev/null`, matching the direct-ssh path — provider
   host keys are no longer persisted into the user's real `~/.ssh/known_hosts`.
+- `_run_ssh_command` coerced a legitimate SSH exit code of `0` into the
+  failure sentinel (`proc.returncode or -1`); exit codes are now reported
+  as-is. Effects: an unrecognized banner on an exit-0 server no longer
+  reports "Authentication failed - unknown error" (it reports an
+  unauthenticated-but-reachable result), and the generic provider's
+  exit-0 success branch — previously dead code — is now reachable.
+- Exit-code precedence: a flagged key (exit 4) was overwritten when all
+  servers were unreachable (2) or discovery found nothing (3); the
+  key-level security finding now takes precedence, and the README
+  documents the ordering.
 
 ### Removed
 
