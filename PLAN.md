@@ -107,6 +107,10 @@ unguarded. Lands as its own commit set between Phases 2 and 4.
 
 ## Phase 4 — Architecture refactor (behavior-preserving)
 
+**Status: implemented 2026-12-03 — commit hashes pending maintainer
+signature. Registry + template method + URL adoption + heuristic dedup;
+net −1,065 lines; goldens and `--help` byte-identical; 321 tests green.**
+
 The big one. Must be gated by Phase 3's suite + output-equality checks.
 
 | # | Task | Files | Notes |

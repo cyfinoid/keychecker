@@ -9,6 +9,87 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 4 architecture refactor: registry, template method, URL adoption, heuristic dedup (net −1,065 lines)
+
+**Summary:** PLAN Phase 4 executed behind the Phase 3 safety net and a new
+byte-exact golden-output harness. Single source of truth for providers,
+shared validate_key decision tree, URL helper adoption everywhere, and the
+duplicated heuristic org-discovery consolidated — with zero output
+changes (`--help` and goldens byte-identical, 321 tests green).
+
+**Changes:**
+- `tests/test_output_golden.py` (PLAN 4.5): captured byte-for-byte from
+  the pre-refactor implementation — key-analysis, single/multi
+  validation lines (incl. current quirks like `❌ None`), org/repo
+  discovery, full-analysis combo, `build_csv_row`, `build_repo_url`
+  shapes, `custom_server_display_name`. Any diff is a behavior change,
+  not a test update.
+- `keychecker/plugins/registry.py` (new, PLAN 4.1): 19 `ProviderSpec`
+  rows (name, class, host, login_user, default, username_extraction
+  mirroring the README table). `cli.ALL_PROVIDERS` /
+  `cli.DEFAULT_PROVIDERS` derive via aliases; `ServerValidator.providers`
+  built from `provider_classes()` with GitHub's `api_token` passed
+  through post-construction (Phase-5 TODO: capability metadata).
+  `tests/test_custom_server.py` gains `TestRegistrySingleSourceOfTruth`
+  (order, defaults, class mapping, unique names, parser choices).
+- `BaseGitProvider` (PLAN 4.2): shared `_DENIED_PATTERNS` /
+  `_UNREACHABLE_PATTERNS` / `_SUCCESS_PATTERNS` ClassVars; `validate_key`
+  template (success → denied → unreachable → nonzero-exit — the original
+  per-provider ordering); default `_match_success` (any success pattern →
+  authenticated + banner username); `identify_user` default
+  (wraps validate_key). 9 providers are pure `_SUCCESS_PATTERNS`
+  declarations; 11 provide `_match_success` overrides (github, gitea,
+  gitlab, bitbucket, codeberg, notabug, huggingface, framagit,
+  sourcehut, codeup, gitee). Genuine overrides kept untouched: generic,
+  GitLabSelfHosted, GiteaSelfHosted, GitHubEnterprise (different
+  classification orderings).
+- `build_repo_url` (PLAN 4.3): new `path_template` (Launchpad
+  `{owner}/{repo}`, SourceHut `~{owner}/{repo}`, ADO `v3/{owner}/{repo}`)
+  and `login_user` (Assembla documents login `Git` but clone URLs `git@`)
+  parameters; every hardcoded `git@host:...` replaced (grep → 0).
+- Heuristic org-discovery (PLAN 4.4): GitHub's
+  `_discover_organizations_heuristic` lifted verbatim into the base
+  class; GitHub's copy deleted; HuggingFace's inline duplicate replaced
+  by a delegating `discover_organizations` (HF module coverage 15% →
+  90%).
+
+**How:** conversions done by marker-asserting scripts (each anchor/URL
+line asserted unique before edit); gates run after every batch.
+
+**Bugs in my own conversion tooling, caught by gates (all fixed):** URL
+indent doubling; `del output` before use; anchor insertion landed
+mid-`__init__` in github.py orphaning post-super init lines as dead code
+after `return None` (only github affected; audited the rest); gitea/
+gitlab dual-class anchors scoped to the SaaS class; codeberg missing
+module-level `import re` (was method-local).
+
+**Verification:**
+- 321 passed; coverage 76% (floor 74); ruff format/check + mypy clean;
+  aidc-scan clean.
+- `--help` byte-identical pre/post (`git stash` round-trip diff).
+- `git diff --stat`: 416 insertions, 1,481 deletions.
+- Fresh-eyes subagent review — rigorous A/B probe (19 providers × 13
+  synthetic banners, HEAD worktree vs tree, 247 cases): caught **1 REAL
+  regression** — my gitee `_match_success` dropped HEAD's username-
+  extractor fallback (proven: "successfully authenticated as bob" → HEAD
+  'bob', tree None); restored + regression test added (322 tests). 2
+  MINOR dispositioned: validator dict order now follows the registry
+  (== HEAD cli display order; only the unsupported-server ValueError
+  text reorders — accepted/documented); dead-branch literal cosmetic
+  (unreachable before and after). Everything else verified line-by-line
+  vs HEAD (override equivalence, classification order, registry set,
+  all 19 URLs, heuristic dedup, goldens valid against HEAD code).
+  Post-fix gates re-run: 322 passed, ruff/mypy clean, aidc-scan clean;
+  review record refreshed after the fix per AGENTS.md.
+
+**Notes:**
+- Adding a provider now = plugin module + one registry row (+ README
+  table row, hand-maintained; optional generator script deferred).
+- Next: Phase 5 org discovery (registry gains org-discovery capability
+  metadata; Gitea/Forgejo-family + Gitee API implementations).
+
+---
+
 ## 2026-12-03 — Phase 3 test safety net: +141 tests, two real bugs caught
 
 **Summary:** PLAN Phase 3 executed. Provider banner/URL matrices for all

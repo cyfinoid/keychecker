@@ -57,6 +57,22 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   regenerable CycloneDX/SPDX JSON) removed from git and gitignored;
   `sbom.yml` already uploads them as workflow artifacts. Policy documented
   in `docs/security.md`.
+- Architecture refactor (PLAN Phase 4), behavior-preserving — net
+  −1,065 lines while adding the registry and a golden-output harness:
+  a declarative provider registry (`keychecker/plugins/registry.py`) is
+  the single source of truth for the provider list, defaults, and
+  classes (CLI lists and `ServerValidator` derive from it; adding a
+  provider now touches the plugin module + one registry row); the shared
+  `validate_key` decision tree (success → denied → unreachable →
+  nonzero-exit) moved into `BaseGitProvider` — providers keep only their
+  banner success logic via `_match_success` / `_SUCCESS_PATTERNS`; every
+  provider builds its ls-remote URL through `build_repo_url` (new
+  `path_template` / `login_user` parameters cover Launchpad's no-`.git`,
+  SourceHut's `~owner`, Azure DevOps' `v3/`, and Assembla's `git@` URL vs
+  `Git` login); the heuristic org-discovery duplicated verbatim between
+  the GitHub and Hugging Face providers moved into the base class.
+  `tests/test_output_golden.py` locks human/CSV/URL outputs byte-for-byte
+  and `--help` output is identical to pre-refactor.
 
 ### Fixed
 
