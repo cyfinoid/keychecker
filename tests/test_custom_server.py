@@ -7,7 +7,7 @@ no test performs a real SSH connection.
 """
 
 import json
-from pathlib import Path
+import shlex
 from typing import Any, Dict, List
 
 import pytest
@@ -30,10 +30,6 @@ from keychecker.plugins.gitea import GiteaSelfHostedProvider
 from keychecker.plugins.generic import GenericSSHProvider
 from keychecker.plugins.gitlab import GitLabSelfHostedProvider
 from keychecker.plugins.github import GitHubEnterpriseProvider
-
-
-# A real, valid test key from the repo fixtures (safe to analyze offline).
-KEY_PATH = str(Path(__file__).resolve().parents[1] / "test_keys" / "github_anantshri")
 
 
 class TestParseServerSpec:
@@ -380,6 +376,45 @@ class TestGenericSSHProvider:
         assert "-p" in captured["cmd"]
         assert "2222" in captured["cmd"]
 
+    async def test_git_ls_remote_quotes_key_path(self, monkeypatch, tmp_path):
+        # Regression (plan 1.1): key paths with spaces or shell
+        # metacharacters used to be interpolated unquoted into the
+        # GIT_SSH_COMMAND shell string, breaking repository discovery (or
+        # repurposing the ssh command). The path must survive quoting so
+        # shlex.split recovers it as the single argument after -i.
+        p = self._provider()
+        captured: Dict[str, Any] = {}
+
+        async def fake_exec(*cmd, **kwargs):
+            captured["env"] = kwargs.get("env")
+
+            class FakeProc:
+                returncode = 0
+
+                async def communicate(self):
+                    return b"", b""
+
+            return FakeProc()
+
+        monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
+
+        # Hostile path components are built under tmp_path (no /tmp
+        # literals — keeps bandit B108 quiet); the file is never opened.
+        tricky_paths = [
+            str(tmp_path / "key dir" / "my key.pem"),  # spaces
+            str(tmp_path / "weird;rm -rf" / "path"),  # shell metacharacters
+            str(tmp_path / "$(id)" / "key"),  # command substitution
+        ]
+        for key_path in tricky_paths:
+            ok = await p._run_git_ls_remote(key_path, "git@box.corp.com:org/repo.git")
+            assert ok is True
+            ssh_cmd = captured["env"]["GIT_SSH_COMMAND"]
+            argv = shlex.split(ssh_cmd)
+            assert argv[argv.index("-i") + 1] == key_path
+            # Same host-key posture as the direct-ssh path: accept but do
+            # not persist (keeps the user's real known_hosts untouched).
+            assert "UserKnownHostsFile=/dev/null" in ssh_cmd
+
 
 class TestSelfHostedProviders:
     """GitLab/Gitea self-hosted and GitHub Enterprise specifics."""
@@ -497,9 +532,14 @@ class TestRepoUrlPortHandling:
 class TestValidateArgsCustomRules:
     """Argument-combination rules for the new flags."""
 
+    @pytest.fixture(autouse=True)
+    def _key(self, ed25519_key_file):
+        # Inject the generated-key path; callers below don't need fixtures.
+        self.key_path = ed25519_key_file
+
     def _args(self, tmp_path, *extra):
         parser = create_parser()
-        argv = [KEY_PATH, *extra]
+        argv = [self.key_path, *extra]
         args = parser.parse_args(argv)
         return args
 
@@ -609,6 +649,10 @@ class TestValidateArgsCustomRules:
 class TestEndToEndCustomServer:
     """Full CLI run: custom target validated, results in JSON and CSV."""
 
+    @pytest.fixture(autouse=True)
+    def _key(self, ed25519_key_file):
+        self.key_path = ed25519_key_file
+
     def test_json_contains_custom_results(self, tmp_path, monkeypatch):
 
         monkeypatch.setattr(
@@ -620,7 +664,7 @@ class TestEndToEndCustomServer:
             "sys.argv",
             [
                 "keychecker",
-                KEY_PATH,
+                self.key_path,
                 "--server",
                 "generic@fakehost.internal",
                 "--ssh-user",
@@ -652,7 +696,7 @@ class TestEndToEndCustomServer:
             "sys.argv",
             [
                 "keychecker",
-                KEY_PATH,
+                self.key_path,
                 "--server",
                 "generic@fakehost.internal",
                 "--csv",
@@ -666,7 +710,7 @@ class TestEndToEndCustomServer:
 
         with open(csv_out, newline="") as f:
             rows = list(csv_mod.reader(f))
-        assert rows[0][:2] == [KEY_PATH, rows[0][1]]  # path + fingerprint
+        assert rows[0][:2] == [self.key_path, rows[0][1]]  # path + fingerprint
         assert "generic-fakehost.internal:alice" in rows[0]
 
     @staticmethod
@@ -694,7 +738,7 @@ class TestEndToEndCustomServer:
             "sys.argv",
             [
                 "keychecker",
-                KEY_PATH,
+                self.key_path,
                 "--validate",
                 "github",
                 "--server",
@@ -722,7 +766,7 @@ class TestEndToEndCustomServer:
             "sys.argv",
             [
                 "keychecker",
-                KEY_PATH,
+                self.key_path,
                 "--server",
                 "generic@fakehost.internal",
                 "--discovery",

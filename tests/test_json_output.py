@@ -3,17 +3,11 @@ Tests for the --json machine-readable output flag (issue #6).
 """
 
 import json
-from pathlib import Path
 
 import pytest
 
 from keychecker import __version__
 from keychecker.cli import _write_json_output, create_parser
-
-
-# A real, valid test key from the repo fixtures (safe to analyze offline).
-# Resolved against this file so the tests pass from any CWD.
-KEY_PATH = str(Path(__file__).resolve().parents[1] / "test_keys" / "github_anantshri")
 
 
 class TestJsonArgParsing:
@@ -52,7 +46,7 @@ class TestWriteJsonOutput:
 class TestJsonEndToEnd:
     """Full CLI run with --json produces the expected document shape."""
 
-    def _run(self, tmp_path, monkeypatch, json_arg):
+    def _run(self, tmp_path, monkeypatch, json_arg, key_path):
         from keychecker import cli
 
         out = tmp_path / "summary.json"
@@ -60,7 +54,7 @@ class TestJsonEndToEnd:
             "sys.argv",
             [
                 "keychecker",
-                KEY_PATH,
+                key_path,
                 "--no-validate",
                 "--json",
                 json_arg,
@@ -70,14 +64,16 @@ class TestJsonEndToEnd:
         exit_code = cli.main()
         return exit_code, out
 
-    def test_json_file_written_on_success(self, tmp_path, monkeypatch):
+    def test_json_file_written_on_success(
+        self, tmp_path, monkeypatch, ed25519_key_file
+    ):
         out = tmp_path / "summary.json"
-        exit_code, _ = self._run(tmp_path, monkeypatch, str(out))
+        exit_code, _ = self._run(tmp_path, monkeypatch, str(out), ed25519_key_file)
         assert exit_code == 0
 
         doc = json.loads(out.read_text())
         assert doc["keychecker_version"] == __version__
-        assert doc["input"] == KEY_PATH
+        assert doc["input"] == ed25519_key_file
         assert doc["key"]["type"] == "ed25519"
         assert doc["key"]["passphrase"] is False
         assert doc["public_key"]["fingerprint_sha256"].startswith("SHA256:")
@@ -87,12 +83,21 @@ class TestJsonEndToEnd:
         assert doc["organization_discovery"] is None
         assert doc["repository_discovery"] is None
 
-    def test_json_stdout_is_pure_json(self, tmp_path, monkeypatch, capsys):
+    def test_json_stdout_is_pure_json(
+        self, tmp_path, monkeypatch, capsys, ed25519_key_file
+    ):
         from keychecker import cli
 
         monkeypatch.setattr(
             "sys.argv",
-            ["keychecker", KEY_PATH, "--no-validate", "--json", "-", "--no-banner"],
+            [
+                "keychecker",
+                ed25519_key_file,
+                "--no-validate",
+                "--json",
+                "-",
+                "--no-banner",
+            ],
         )
         exit_code = cli.main()
         assert exit_code == 0

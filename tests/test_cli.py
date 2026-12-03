@@ -29,9 +29,9 @@ class TestValidateAllChoice:
     def test_validate_before_key_file(self):
         # Regression: `--validate all <file>` must not swallow the key path.
         parser = create_parser()
-        args = parser.parse_args(["--validate", "all", "./test_keys/github"])
+        args = parser.parse_args(["--validate", "all", "./keys/id_ed25519"])
         assert args.validate == [ALL_KEYWORD]
-        assert args.key_file == "./test_keys/github"
+        assert args.key_file == "./keys/id_ed25519"
 
     def test_comma_separated_providers(self):
         parser = create_parser()
