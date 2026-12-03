@@ -108,6 +108,11 @@ Note: custom server names may contain colons (e.g.
 # Discover private repositories on GitHub
 keychecker ~/.ssh/id_rsa --validate github --discovery repo_names.txt
 
+# No wordlist file? A bundled default wordlist is used with --smart-wordlist,
+# plus candidates generated from the discovered username/organizations:
+keychecker ~/.ssh/id_rsa --validate github --smart-wordlist
+# (acme → acme-backup, acme-docs, acme-internal, … — merged and deduplicated)
+
 # Discover private repositories on Hugging Face
 keychecker ~/.ssh/id_rsa --validate huggingface --discovery repo_names.txt
 
@@ -150,11 +155,18 @@ Options:
   --no-validate         Skip server validation (local analysis only)
   
   --discovery FILE      Enable repository discovery with wordlist file
-                        (requires exactly one concrete --validate server)
+                        (requires exactly one concrete --validate server;
+                        when omitted together with --smart-wordlist, a
+                        bundled default wordlist is used)
+  --smart-wordlist      Augment the repository wordlist with candidates
+                        generated from the discovered
+                        username/organizations (e.g. acme → acme-backup,
+                        acme-docs, …); without --discovery, the bundled
+                        default wordlist is the base
   --org ORG             Custom organization name to target during repository
                         discovery, merged with API-discovered orgs. Repeatable
                         and comma-separated (e.g. --org acme --org foo,bar).
-                        Requires --discovery.
+                        Requires --discovery (or --smart-wordlist).
   --no-org-discovery    Skip automatic org discovery; test only the org(s)
                         given with --org (requires --org)
   
