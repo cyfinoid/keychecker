@@ -5,9 +5,9 @@ GitFlic is a Russian Git hosting and DevSecOps platform.
 SSH host: gitflic.ru (user: git)
 """
 
-from typing import Dict, Any, List, Optional
+from typing import List
 
-from .base import BaseGitProvider, ServerConfig
+from .base import BaseGitProvider, ServerConfig, build_repo_url
 
 
 class GitFlicProvider(BaseGitProvider):
@@ -22,67 +22,10 @@ class GitFlicProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
-    async def validate_key(self, private_key_path: str) -> Dict[str, Any]:
-        """
-        Validate SSH key against GitFlic and extract user information.
-
-        GitFlic returns standard SSH authentication banners.
-        """
-        exit_code, stdout, stderr = await self._run_ssh_command(private_key_path)
-
-        # Combine stdout and stderr for analysis
-        output = (stdout + stderr).strip()
-        output_lower = output.lower()
-
-        result = {
-            "reachable": True,
-            "authenticated": False,
-            "username": None,
-            "banner": output,
-            "error": None,
-        }
-
-        # Check for GitFlic success patterns
-        if "successfully authenticated" in output_lower:
-            result["authenticated"] = True
-            username = self._extract_username_from_banner(output)
-            if username:
-                result["username"] = username
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "permission denied (publickey)",
-                "permission denied for user",
-                "authentication failed",
-                "publickey authentication failed",
-            ]
-        ):
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - key not authorized"
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "connection refused",
-                "connection timed out",
-                "network is unreachable",
-            ]
-        ):
-            result["reachable"] = False
-            result["error"] = (
-                f"Connection failed - {output.split()[0] if output else 'unknown'}"
-            )
-        elif exit_code != 0:
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - unknown error"
-
-        return result
-
-    async def identify_user(self, private_key_path: str) -> Optional[str]:
-        """
-        Identify the GitFlic username associated with the private key.
-        """
-        validation_result = await self.validate_key(private_key_path)
-        return validation_result.get("username")
+    # Banner fragment for successful authentication (shared
+    # validate_key decision tree; username extracted from the banner
+    # when the server includes one).
+    _SUCCESS_PATTERNS = ["successfully authenticated"]
 
     async def discover_organizations(
         self, private_key_path: str, username: str
@@ -100,5 +43,5 @@ class GitFlicProvider(BaseGitProvider):
         """
         Test GitFlic repository access.
         """
-        repo_url = f"git@gitflic.ru:{owner}/{repo_name}.git"
+        repo_url = build_repo_url(self.config, owner, repo_name)
         return await self._run_git_ls_remote(private_key_path, repo_url)

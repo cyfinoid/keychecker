@@ -2,7 +2,6 @@
 GitHub-specific provider plugin for KeyChecker.
 """
 
-import asyncio
 import re
 from typing import Dict, Any, List, Optional
 
@@ -35,74 +34,22 @@ class GitHubProvider(BaseGitProvider):
         self.api_base_url: str = "https://api.github.com"
         self._session: Optional[aiohttp.ClientSession] = None
 
-    async def validate_key(self, private_key_path: str) -> Dict[str, Any]:
-        """
-        Validate SSH key against GitHub and extract user information.
-
-        GitHub returns specific banner format with username.
-        """
-        exit_code, stdout, stderr = await self._run_ssh_command(private_key_path)
-
-        # Combine stdout and stderr for analysis
-        output = (stdout + stderr).strip()
-        output_lower = output.lower()
-
-        result = {
-            "reachable": True,
-            "authenticated": False,
-            "username": None,
-            "banner": output,
-            "error": None,
-        }
-
-        # Check for GitHub success patterns
+    def _match_success(
+        self, output: str, output_lower: str
+    ) -> Optional[Dict[str, Any]]:
+        """GitHub greets with "Hi <username>!" (fallback: auth-success text)."""
         if "hi " in output_lower and "successfully authenticated" in output_lower:
-            result["authenticated"] = True
-            # Extract username from "Hi username!"
             match = re.search(r"Hi (.+)!", output, re.IGNORECASE)
             if match:
-                result["username"] = match.group(1)
-        elif "successfully authenticated" in output_lower:
-            result["authenticated"] = True
-            # Try other patterns if the standard one doesn't work
+                return {"authenticated": True, "username": match.group(1)}
+            return {"authenticated": True}
+        if "successfully authenticated" in output_lower:
+            update: Dict[str, Any] = {"authenticated": True}
             username = self._extract_username_from_banner(output)
             if username:
-                result["username"] = username
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "permission denied (publickey)",
-                "permission denied for user",
-                "authentication failed",
-                "publickey authentication failed",
-            ]
-        ):
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - key not authorized"
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "connection refused",
-                "connection timed out",
-                "network is unreachable",
-            ]
-        ):
-            result["reachable"] = False
-            result["error"] = (
-                f"Connection failed - {output.split()[0] if output else 'unknown'}"
-            )
-        elif exit_code != 0:
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - unknown error"
-
-        return result
-
-    async def identify_user(self, private_key_path: str) -> Optional[str]:
-        """
-        Identify the GitHub username associated with the private key.
-        """
-        validation_result = await self.validate_key(private_key_path)
-        return validation_result.get("username")
+                update["username"] = username
+            return update
+        return None
 
     async def discover_organizations(
         self, private_key_path: str, username: str
@@ -162,58 +109,6 @@ class GitHubProvider(BaseGitProvider):
         except Exception:
             # Network error or other issue, fall back to heuristic
             return []
-
-    async def _discover_organizations_heuristic(
-        self, private_key_path: str, username: str
-    ) -> List[str]:
-        """
-        Discover organizations using heuristic approach (fallback method).
-        """
-        organizations = []
-
-        # Common organization patterns based on username
-        common_patterns = [
-            f"{username}-org",
-            f"{username}org",
-            username.replace("-", ""),
-            username.replace("_", ""),
-            f"{username}-team",
-            f"{username}-dev",
-            f"{username}-company",
-        ]
-
-        # Test if these organizations exist by trying common repository names
-        sem = asyncio.Semaphore(5)  # Lower concurrency for org discovery
-
-        async def test_organization(org_name: str) -> None:
-            """Test if an organization exists and is accessible."""
-            async with sem:
-                # Try common repository names that organizations often have
-                test_repos = [
-                    ".github",
-                    "README",
-                    "docs",
-                    "documentation",
-                    "website",
-                    "profile",
-                ]
-
-                for repo in test_repos:
-                    try:
-                        accessible = await self.test_repository_access(
-                            private_key_path, org_name, repo
-                        )
-                        if accessible:
-                            organizations.append(org_name)
-                            break  # Found one accessible repo, org exists
-                    except Exception:
-                        continue  # Try next repo  # nosec B112
-
-        # Test common patterns concurrently
-        tasks = [test_organization(org) for org in common_patterns]
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-        return organizations
 
     async def discover_organizations_only(
         self,
@@ -300,7 +195,7 @@ class GitHubProvider(BaseGitProvider):
         """
         Test if a GitHub repository is accessible with the given key.
         """
-        repo_url = f"git@github.com:{owner}/{repo_name}.git"
+        repo_url = build_repo_url(self.config, owner, repo_name)
         return await self._run_git_ls_remote(private_key_path, repo_url)
 
     async def discover_repositories(

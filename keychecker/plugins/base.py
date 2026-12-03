@@ -8,7 +8,7 @@ import shlex
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Dict, Any, List, Optional, Tuple
+from typing import ClassVar, Dict, Any, List, Optional, Tuple
 
 from tqdm import tqdm
 
@@ -46,24 +46,56 @@ def custom_server_display_name(server_type: str, hostname: str, port: int = 22) 
     return name
 
 
-def build_repo_url(config: ServerConfig, owner: str, repo_name: str) -> str:
+def build_repo_url(
+    config: ServerConfig,
+    owner: str,
+    repo_name: str,
+    path_template: str = "{owner}/{repo}.git",
+    login_user: Optional[str] = None,
+) -> str:
     """Build a git clone URL for ``owner/repo`` on the given server config.
 
     scp-style syntax (``user@host:owner/repo.git``) cannot carry a port, so
     when the server runs on a non-default port the ``ssh://`` URL form is
     used instead (``ssh://user@host:port/owner/repo.git``), which carries
     the port authoritatively. ``git ls-remote`` accepts both forms.
+
+    ``path_template`` reshapes the path (e.g. ``"{owner}/{repo}"`` without
+    the ``.git`` suffix, ``"~{owner}/{repo}"`` for SourceHut, or Azure
+    DevOps' ``"v3/{owner}/{repo}"`` — where ``owner`` is the compound
+    ``organization/project``).
+
+    ``login_user`` overrides the URL's account, for providers whose
+    documented URL convention differs from ``config.username`` (Assembla:
+    SSH login ``Git``, clone URLs use ``git@``).
     """
+    path = path_template.format(owner=owner, repo=repo_name)
+    user = login_user if login_user is not None else config.username
     if config.port != 22:
-        return (
-            f"ssh://{config.username}@{config.hostname}:{config.port}"
-            f"/{owner}/{repo_name}.git"
-        )
-    return f"{config.username}@{config.hostname}:{owner}/{repo_name}.git"
+        return f"ssh://{user}@{config.hostname}:{config.port}/{path}"
+    return f"{user}@{config.hostname}:{path}"
 
 
 class BaseGitProvider(ABC):
     """Abstract base class for Git hosting provider plugins."""
+
+    # Shared banner classification (PLAN 4.2 template method). Subclasses
+    # keep only their success logic — override ``_match_success`` (or set
+    # ``_SUCCESS_PATTERNS`` for the plain "banner contains X" case) — while
+    # the denied / unreachable / unknown-error ordering lives here once.
+    # Fragments are matched against the lowercased combined banner output.
+    _DENIED_PATTERNS: ClassVar[List[str]] = [
+        "permission denied (publickey)",
+        "permission denied for user",
+        "authentication failed",
+        "publickey authentication failed",
+    ]
+    _UNREACHABLE_PATTERNS: ClassVar[List[str]] = [
+        "connection refused",
+        "connection timed out",
+        "network is unreachable",
+    ]
+    _SUCCESS_PATTERNS: ClassVar[List[str]] = []
 
     def __init__(
         self,
@@ -88,10 +120,32 @@ class BaseGitProvider(ABC):
         self.show_progress = show_progress
         self._progress_enabled = show_progress
 
-    @abstractmethod
+    def _match_success(
+        self, output: str, output_lower: str
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Return a result-dict update when the banner indicates successful
+        authentication, or ``None`` when it does not.
+
+        Default: any ``_SUCCESS_PATTERNS`` fragment matches → authenticated,
+        with the username extracted by the shared banner heuristics when the
+        banner carries one. Providers with structured banners (GitLab-style
+        greetings, anonymous handling, two-tier fallbacks) override this.
+        """
+        if any(pattern in output_lower for pattern in self._SUCCESS_PATTERNS):
+            update: Dict[str, Any] = {"authenticated": True}
+            username = self._extract_username_from_banner(output)
+            if username:
+                update["username"] = username
+            return update
+        return None
+
     async def validate_key(self, private_key_path: str) -> Dict[str, Any]:
         """
-        Validate SSH key against the server and extract user information.
+        Validate SSH key against the server (shared decision tree).
+
+        Classification order — preserved from the original per-provider
+        implementations: success → denied → unreachable → nonzero exit.
 
         Args:
             private_key_path: Path to SSH private key
@@ -99,20 +153,98 @@ class BaseGitProvider(ABC):
         Returns:
             Dictionary with validation results including username if available
         """
-        pass
+        exit_code, stdout, stderr = await self._run_ssh_command(private_key_path)
 
-    @abstractmethod
+        # Combine stdout and stderr for analysis
+        output = (stdout + stderr).strip()
+        output_lower = output.lower()
+
+        result = {
+            "reachable": True,
+            "authenticated": False,
+            "username": None,
+            "banner": output,
+            "error": None,
+        }
+
+        success = self._match_success(output, output_lower)
+        if success is not None:
+            result.update(success)
+        elif any(pattern in output_lower for pattern in self._DENIED_PATTERNS):
+            result["error"] = "Authentication failed - key not authorized"
+        elif any(pattern in output_lower for pattern in self._UNREACHABLE_PATTERNS):
+            result["reachable"] = False
+            result["error"] = (
+                f"Connection failed - {output.split()[0] if output else 'unknown'}"
+            )
+        elif exit_code != 0:
+            result["error"] = "Authentication failed - unknown error"
+
+        return result
+
     async def identify_user(self, private_key_path: str) -> Optional[str]:
         """
-        Identify the username associated with the private key.
-
-        Args:
-            private_key_path: Path to SSH private key
-
-        Returns:
-            Username if identified, None otherwise
+        Identify the username associated with the private key via the
+        provider's validation banner.
         """
-        pass
+        validation_result = await self.validate_key(private_key_path)
+        return validation_result.get("username")
+
+    async def _discover_organizations_heuristic(
+        self, private_key_path: str, username: str
+    ) -> List[str]:
+        """
+        Discover organizations heuristically (shared helper, PLAN 4.4).
+
+        Generates candidate org names from the username and probes each with
+        common repository names via ``test_repository_access`` (which is
+        polymorphic — each provider tests its own URL shape).
+        """
+        organizations = []
+
+        # Common organization patterns based on username
+        common_patterns = [
+            f"{username}-org",
+            f"{username}org",
+            username.replace("-", ""),
+            username.replace("_", ""),
+            f"{username}-team",
+            f"{username}-dev",
+            f"{username}-company",
+        ]
+
+        # Test if these organizations exist by trying common repository names
+        sem = asyncio.Semaphore(5)  # Lower concurrency for org discovery
+
+        async def test_organization(org_name: str) -> None:
+            """Test if an organization exists and is accessible."""
+            async with sem:
+                # Try common repository names that organizations often have
+                test_repos = [
+                    ".github",
+                    "README",
+                    "docs",
+                    "documentation",
+                    "website",
+                    "profile",
+                ]
+
+                for repo in test_repos:
+                    try:
+                        accessible = await self.test_repository_access(
+                            private_key_path, org_name, repo
+                        )
+                        if accessible:
+                            organizations.append(org_name)
+                            break  # Found one accessible repo, org exists
+                    except Exception:
+                        continue  # Try next repo  # nosec B112
+
+        # Test common patterns concurrently
+        tasks = [test_organization(org) for org in common_patterns]
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+        return organizations
 
     @abstractmethod
     async def discover_organizations(

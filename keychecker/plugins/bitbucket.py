@@ -6,7 +6,7 @@ TODO: Implement Bitbucket-specific functionality.
 
 from typing import Dict, Any, List, Optional
 
-from .base import BaseGitProvider, ServerConfig
+from .base import BaseGitProvider, ServerConfig, build_repo_url
 
 
 class BitbucketProvider(BaseGitProvider):
@@ -21,69 +21,13 @@ class BitbucketProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
-    async def validate_key(self, private_key_path: str) -> Dict[str, Any]:
-        """
-        Validate SSH key against Bitbucket and extract user information.
-
-        Note: Bitbucket does not reveal usernames in SSH banners for security reasons.
-        Only authentication status can be determined.
-        """
-        exit_code, stdout, stderr = await self._run_ssh_command(private_key_path)
-
-        # Combine stdout and stderr for analysis
-        output = (stdout + stderr).strip()
-        output_lower = output.lower()
-
-        result = {
-            "reachable": True,
-            "authenticated": False,
-            "username": None,  # Bitbucket doesn't reveal usernames in banners
-            "banner": output,
-            "error": None,
-        }
-
-        # Check for Bitbucket success patterns
+    def _match_success(
+        self, output: str, output_lower: str
+    ) -> Optional[Dict[str, Any]]:
+        """Bitbucket confirms the key; it never reveals usernames."""
         if "authenticated via ssh key" in output_lower:
-            result["authenticated"] = True
-            result["username"] = None  # Username not available from Bitbucket
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "permission denied (publickey)",
-                "permission denied for user",
-                "authentication failed",
-                "publickey authentication failed",
-            ]
-        ):
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - key not authorized"
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "connection refused",
-                "connection timed out",
-                "network is unreachable",
-            ]
-        ):
-            result["reachable"] = False
-            result["error"] = (
-                f"Connection failed - {output.split()[0] if output else 'unknown'}"
-            )
-        elif exit_code != 0:
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - unknown error"
-
-        return result
-
-    async def identify_user(self, private_key_path: str) -> Optional[str]:
-        """
-        Identify the Bitbucket username associated with the private key.
-
-        Note: Bitbucket does not reveal usernames in SSH banners for security reasons.
-        This method will always return None.
-        """
-        validation_result = await self.validate_key(private_key_path)
-        return validation_result.get("username")  # Will always be None for Bitbucket
+            return {"authenticated": True}
+        return None
 
     async def discover_organizations(
         self, private_key_path: str, username: str
@@ -104,5 +48,5 @@ class BitbucketProvider(BaseGitProvider):
 
         TODO: Implement Bitbucket-specific repository testing.
         """
-        repo_url = f"git@bitbucket.org:{owner}/{repo_name}.git"
+        repo_url = build_repo_url(self.config, owner, repo_name)
         return await self._run_git_ls_remote(private_key_path, repo_url)

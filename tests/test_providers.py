@@ -207,6 +207,21 @@ class TestSpecialBannerBranches:
         assert result["authenticated"] is True
         assert result["username"] == "sam"
 
+    async def test_gitee_fallback_extractor_without_hi_greeting(self, monkeypatch):
+        # Regression (Phase 4 fresh-eyes A/B probe): the no-"Hi"-match case
+        # must fall back to the shared banner heuristics, exactly like the
+        # pre-refactor implementation.
+        provider = GiteeProvider()
+        _fake_ssh(
+            monkeypatch,
+            provider,
+            0,
+            "successfully authenticated as bob",
+        )
+        result = await provider.validate_key("key")
+        assert result["authenticated"] is True
+        assert result["username"] == "bob"
+
 
 # ---------------------------------------------------------------------------
 # ls-remote URL shapes (owner/repo -> scp-style string per provider)
