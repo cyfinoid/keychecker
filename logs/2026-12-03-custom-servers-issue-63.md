@@ -1,4 +1,4 @@
-# 2026-12-04 — Custom server support: --server / --servers-file / --ssh-user (issue #63)
+# 2026-12-03 — Custom server support: --server / --servers-file / --ssh-user (issue #63)
 
 ## Context
 
@@ -35,7 +35,7 @@ text state this explicitly to avoid confusion.
   rejected; discovery requires exactly one target overall.
 - Results/CSV/JSON keying unchanged (display names); exit codes unchanged.
 - Docs: Readme (Supported Servers subsection, options, examples),
-  CHANGELOG [Unreleased], DETAILED_CHANGELOG 2026-12-04 entry.
+  CHANGELOG [Unreleased], DETAILED_CHANGELOG 2026-12-03 entry.
 - `.gitleaks.toml`: `tests/test_key_errors.py` added to the existing
   fake-key-fixture allowlist (gitleaks flagged its synthetic corrupted-SSH
   header strings; same rationale as the pre-existing
@@ -62,7 +62,7 @@ text state this explicitly to avoid confusion.
   (port-aware repo URLs via `build_repo_url`, clean servers-file IO errors,
   `--ssh-user` default=None rule, CSV last-colon docs, branch coverage,
   trailing comments, table lockstep test, GHE behavioral aiohttp test).
-  Details in DETAILED_CHANGELOG 2026-12-04. `aidc-review-record` not
+  Details in DETAILED_CHANGELOG 2026-12-03. `aidc-review-record` not
   available in this container; outcome recorded here.
 
 ## Notes / gotchas hit

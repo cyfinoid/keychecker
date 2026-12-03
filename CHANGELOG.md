@@ -12,6 +12,20 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [1.7.0] - 2026-12-03
+
+### Added
+
 - Custom server support (issue #63): `--server [TYPE@]HOSTNAME[:PORT]`
   (repeatable, comma-separated) and `--servers-file FILE` (one target per
   line, `#` comments ignored) validate keys against self-hosted or

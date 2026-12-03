@@ -9,7 +9,49 @@ below; drop sections that genuinely don't apply.
 
 ---
 
-## 2026-12-04 — Custom server support: --server / --servers-file / --ssh-user (issue #63)
+## 2026-12-03 — Release prep: 1.7.0
+
+**Summary:** Version bumped 1.6.0 → 1.7.0 for release; CHANGELOG's
+`[Unreleased]` block promoted to `[1.7.0] - 2026-12-03` (fresh empty
+`[Unreleased]` skeleton left on top). 1.7.0 bundles the 2026-12-03 work:
+custom server support (#63), `--json` output (#6), clearer key-error
+messages (#8), uv cache in CI (#4), trusted publishing (#19), and the
+dependabot dependency bumps (#57–#62). Tag and GitHub release left to the
+maintainer; `publish-pypi` triggers on release publication and now uses
+trusted publishing — the PyPI/TestPyPI pending-publisher setup must be done
+before the release (see Notes).
+
+**How:**
+- `pyproject.toml` and `keychecker/__init__.py` → 1.7.0 (the two places
+  `publish.yml` cross-checks against the release tag).
+- `uv.lock`: keychecker entry 1.6.0 → 1.7.0 (re-locked with uv 0.13.4;
+  `[options]` P7D block restored verbatim, as uv removes it on write —
+  same as 1.6.0 prep; diff is exactly the one version line).
+- `sbom/code.*.json`: regenerated via the aidc-scan license gate so they
+  embed 1.7.0 and the current dependency graph.
+- Date bookkeeping: the issue-63 session log and its DETAILED_CHANGELOG
+  entry were mislabeled 2026-12-04 (both work sessions happened 2026-12-03);
+  renamed to `logs/2026-12-03-custom-servers-issue-63.md` and headings
+  corrected.
+
+**Verification:**
+- Full suite `pytest -q` → 155 passed; ruff check/format and mypy clean.
+- `python -m keychecker --version` → `keychecker 1.7.0`.
+- `uv build` in a scratch copy produced dist artifacts; `twine check` PASSED
+  (see session log for exact output).
+- `aidc-scan` exit 0.
+
+**Notes:**
+- Trusted publishing (from #19): before cutting the GitHub release, add the
+  pending publishers in PyPI and TestPyPI project settings (owner
+  `cyfinoid`, repo `keychecker`, workflow `publish.yml`). The first
+  release will fail to publish without them; after a successful publish,
+  revoke `PYPI_API_TOKEN`/`TESTPYPI_API_TOKEN` repo secrets.
+- Release flow: merge to `main`, create tag `v1.7.0`, publish the GitHub
+  release → `publish-pypi` job verifies version consistency across the
+  release tag, pyproject.toml, and `__init__.py`, then publishes via OIDC.
+
+## 2026-12-03 — Custom server support: --server / --servers-file / --ssh-user (issue #63)
 
 **Summary:** Implemented anantshri's issue #63: validate keys against
 custom/self-hosted SSH Git servers (single target, comma-separated list, or
