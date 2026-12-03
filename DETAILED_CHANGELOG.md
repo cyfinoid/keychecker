@@ -9,6 +9,91 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 5 org discovery: capability metadata, token-gated APIs, schema_version
+
+**Summary:** PLAN Phase 5 executed. The plan's core assumption — that the
+Gitea/Forgejo-family org endpoints are public — was **falsified by live
+probing** during endpoint verification: gitea.com and codeberg.org serve
+`/api/v1/users/{user}/orgs` but return **401 without credentials**
+(profiles are public: 200), and notabug's API is disabled entirely (404 on
+`/api/v1/version`). Gitee v5 probes returned 404 for guessed usernames —
+inconclusive; implemented per docs, marked pending re-verification. Phase
+5 shipped the honest version: capability metadata + tokens + reporting,
+not silent API calls that can never succeed.
+
+**Changes:**
+- `BaseGitProvider`: `ORG_DISCOVERY_CAPABILITY` ClassVar ("api" /
+  "heuristic" / "token-required" / "none"); `discover_organizations` base
+  default returns [] (no longer abstract); `discover_organizations_only`
+  gains `org_discovery_capability` + `org_discovery_note` keys and skips
+  auto-discovery entirely for "none" and for "token-required" without a
+  token; `discovery_method` now claims "heuristic" only when discovery
+  actually ran; `_fetch_json` (one-shot aiohttp GET, 200 → JSON / 404 →
+  None / other → RuntimeError) and `_fetch_gitea_family_orgs`
+  (`Authorization: token <t>`, org names from `username` with `login`
+  fallback).
+- Providers: github "api" (+ capability keys in its override dicts),
+  huggingface "heuristic", gitea/codeberg/gitee "token-required" with
+  `api_token` constructor param + org clients (gitea/codeberg via the
+  shared helper; gitee v5 + Bearer, endpoint pending official-docs
+  re-verification). 14 TODO stub overrides deleted (base default +
+  capability reporting replace them); self-hosted overrides kept
+  (semantic docstrings).
+- `registry.py`: `org_discovery` field sourced from the class attrs.
+- `ServerValidator.__init__`: gitea_token/codeberg_token/gitee_token
+  params, attribute-wired (github's api_token special case generalized
+  into the loop).
+- `cli.py`: `--gitea-token` / `--codeberg-token` / `--gitee-token` +
+  `GITEA_TOKEN` / `CODEBERG_TOKEN` / `GITEE_TOKEN` env vars;
+  `json_doc["schema_version"] = 1` (PLAN 5.5).
+- Tests +16: capability matrix (expected per provider + registry mirror),
+  token-gated clients (URL/header/parse/no-token-no-call/non-list),
+  honest-reporting (none skips + notes; token-required notes; manual
+  merge unaffected; capability on error path), schema_version e2e.
+  322 → 338 tests; coverage 77%.
+- README: tokens in the options reference, an Organization Discovery
+  capability table, and the `schema_version` note.
+
+**Commands:**
+- Endpoint probes: `curl -s -o /dev/null -w '%{http_code}'` against
+  gitea.com / codeberg.org / notabug.org / gitee.com API paths (plus
+  webfetch checks) — results above.
+- `pytest tests/ -q --cov=keychecker` → 338 passed, 77% (floor 74);
+  ruff/mypy clean; aidc-scan clean.
+
+**Verification:**
+- Fresh-eyes subagent review: 2 REAL findings, both fixed — (1) GHE
+  inherited the "api" capability while doing no API discovery (every
+  `github@host` custom target would report capability "api" +
+  "manual+heuristic" dishonestly); now overrides "none" with an
+  explanatory comment + capability-matrix test coverage (GHE constructs
+  with a hostname; registry-mirror check skipped for custom-target
+  classes). (2) GitHub's `discover_organizations_only` override omitted
+  `org_discovery_note` from all three return dicts (README promises
+  capability + note; per-provider key drift is what schema_version
+  exists to prevent) — added, incl. the exception path.
+- MINORs handled: capability gate hoisted into
+  `BaseGitProvider._auto_discovery_blocker()` shared by
+  `discover_organizations_only` AND `discover_repositories` (the repo
+  flow previously bypassed the gate); `org_discovery_note` now also
+  rendered in human-readable output (⚠️ line), not just JSON; registry
+  comment corrected (mirrors class attrs, kept in sync by test).
+- Flagged, on the books: Gitee endpoint pending official-docs
+  re-verification (no real token available for a live probe).
+- Post-fix gates: 338 passed, 77% coverage, ruff/mypy clean, aidc-scan
+  clean; review record refreshed after fixes per AGENTS.md.
+
+**Notes:**
+- Lookup-table rule vindicated: the pre-verification plan asserted the
+  endpoints were public; they are not. Only GitHub's org API is truly
+  public — which is exactly why GitHub org discovery worked token-less
+  all along.
+- Gitee endpoint: probes 404'd for guessed usernames (user-existence
+  ambiguity), swagger JSON not exposed; client implemented per docs and
+  flagged for re-verification with a real token.
+
+---
+
 ## 2026-12-03 — Phase 4 architecture refactor: registry, template method, URL adoption, heuristic dedup (net −1,065 lines)
 
 **Summary:** PLAN Phase 4 executed behind the Phase 3 safety net and a new

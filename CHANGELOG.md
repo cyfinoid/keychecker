@@ -12,6 +12,20 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- Organization-discovery tokens: `--gitea-token` / `--codeberg-token` /
+  `--gitee-token` (or `GITEA_TOKEN` / `CODEBERG_TOKEN` / `GITEE_TOKEN`
+  env vars). Live probing (2026-12-03) showed the Gitea/Forgejo-family
+  org endpoints return **401 without credentials**, so these tokens are
+  required for API-based org discovery on gitea.com, codeberg.org and
+  gitee.com; notabug's API is disabled server-side.
+- `--json` documents now carry a `schema_version` (currently 1) — key
+  automation off it instead of the tool version (PLAN 5.5).
+- `organization_discovery` results in `--json` gain
+  `org_discovery_capability` ("api" | "heuristic" | "token-required" |
+  "none") and `org_discovery_note` — every provider now reports *why*
+  auto-discovery did not run instead of silently returning an empty
+  list (PLAN 5.1/5.3).
+
 - `PLAN.md`: a phased improvement plan (8 phases — correctness fixes,
   hygiene, provider test safety net, architecture refactor, organization
   discovery, discovery features, key-format coverage and batch mode, CI
@@ -27,6 +41,11 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Changed
 
+- Honest org-discovery reporting: providers without a capability skip the
+  discovery call entirely and `discovery_method` no longer claims
+  "heuristic" when auto-discovery never ran (a manual-org run against a
+  capability-none provider now reports "manual", not the misleading
+  "manual+heuristic").
 - The test suite is hermetic: private-key fixtures are generated in-test
   (`tests/conftest.py`, session-scoped, mode 0600). The gitignored
   `test_keys/` directory is no longer required — `pytest` now passes on a

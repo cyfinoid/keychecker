@@ -128,6 +128,13 @@ consistent; no JSON schema changes.
 
 ## Phase 5 — Organization discovery
 
+**Status: implemented 2026-12-03 — commit hashes pending maintainer
+signature. Endpoint verification FALSIFIED the plan's public-API
+assumption (Gitea-family orgs return 401 unauthenticated; notabug API
+disabled) → shipped capability metadata + token-gated clients
+(--gitea-token/--codeberg-token/--gitee-token) + honest JSON reporting +
+schema_version=1. 338 tests.**
+
 Resolve the 28 "TODO: implement organization discovery" stubs honestly:
 implement where a public API genuinely allows, document the rest as explicit
 capability metadata instead of silently returning `[]`.
