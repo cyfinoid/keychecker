@@ -5,7 +5,12 @@ Azure DevOps is Microsoft's DevOps platform with Git repository hosting.
 SSH host: ssh.dev.azure.com (user: git)
 """
 
-from .base import BaseGitProvider, ServerConfig, build_repo_url
+from .base import (
+    BaseGitProvider,
+    ServerConfig,
+    build_repo_url,
+    custom_server_display_name,
+)
 
 
 class AzureDevOpsProvider(BaseGitProvider):
@@ -40,8 +45,41 @@ class AzureDevOpsProvider(BaseGitProvider):
         official docs when working on PLAN task 6.5/6.6). Discovery only
         supplies an owner and a repo name, so ``owner`` must be the
         compound ``organization/project`` to produce a valid 3-segment URL.
+
+        The host comes from ``self.config`` so the self-hosted subclass
+        (Azure DevOps Server, PLAN 6.6) inherits the same URL shape.
         """
         repo_url = build_repo_url(
             self.config, owner, repo_name, path_template="v3/{owner}/{repo}"
         )
         return await self._run_git_ls_remote(private_key_path, repo_url)
+
+
+class AzureDevOpsSelfHostedProvider(AzureDevOpsProvider):
+    """Self-hosted Azure DevOps Server provider (PLAN 6.6).
+
+    Server banners match the cloud service, so validation is inherited
+    unchanged; only the host configuration differs (``--server
+    azuredevops@tfs.internal.corp``). Repository URLs keep the
+    ``v3/{org}/{project}/{repo}`` shape against the instance host.
+    """
+
+    def __init__(
+        self,
+        hostname: str,
+        port: int = 22,
+        username: str = "git",
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+    ):
+        """Initialize self-hosted Azure DevOps Server provider."""
+        config = ServerConfig(
+            name=custom_server_display_name("azuredevops", hostname, port),
+            hostname=hostname,
+            port=port,
+            username=username,
+        )
+        # Explicit base init: skips the SaaS fixed-host __init__ (same
+        # pattern as GitHubEnterpriseProvider).
+        BaseGitProvider.__init__(self, config, timeout, concurrency, show_progress)

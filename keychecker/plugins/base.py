@@ -3,6 +3,7 @@ Base plugin interface for Git hosting providers.
 """
 
 import asyncio
+import os
 import re
 import shlex
 import sys
@@ -28,6 +29,13 @@ class ServerConfig:
     hostname: str
     port: int = 22
     username: str = "git"
+    # HTTPS base for anonymous public-repo probes (PLAN 6.2); None = the
+    # provider's HTTPS layout is unknown and public filtering is skipped.
+    https_base: Optional[str] = None
+    # PLAN 6.8: honor ~/.ssh/config (aliases, ProxyJump/ProxyCommand, per-host
+    # users) for custom --server/--servers-file targets. Opt-in via
+    # --use-ssh-config; the host-key posture is unchanged either way.
+    use_ssh_config: bool = False
 
 
 def custom_server_display_name(server_type: str, hostname: str, port: int = 22) -> str:
@@ -470,12 +478,48 @@ class BaseGitProvider(ABC):
         """
         pass
 
+    async def _is_public_repo(self, owner: str, repo_name: str) -> bool:
+        """
+        Anonymous HTTPS reachability probe (PLAN 6.2).
+
+        Runs ``git ls-remote`` against
+        ``{config.https_base}/{owner}/{repo_name}`` with credential prompts
+        hard-disabled (``GIT_TERMINAL_PROMPT=0``, ``GIT_ASKPASS=echo``):
+        exit 0 means the repository is readable by anyone — public — and
+        there is no point reporting it as a key-derived finding.
+
+        Only called when ``config.https_base`` is set (providers whose
+        HTTPS layout is unknown are never filtered — fail-open to keeping
+        the repo in the results).
+        """
+        url = f"{self.config.https_base}/{owner}/{repo_name}"
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "ls-remote",
+                url,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env={
+                    "GIT_TERMINAL_PROMPT": "0",
+                    "GIT_ASKPASS": "echo",
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                },
+            )
+            await asyncio.wait_for(proc.communicate(), timeout=self.timeout * 2)
+            return proc.returncode == 0
+        except Exception:
+            # Unreachable/timeout during the public probe -> treat as
+            # not-public (keep the finding). Fail-open to the key result.
+            return False
+
     async def discover_repositories(
         self,
         private_key_path: str,
         repo_names: List[str],
         manual_orgs: Optional[List[str]] = None,
         discover_via_api: bool = True,
+        include_public: bool = False,
     ) -> Dict[str, Any]:
         """
         Discover accessible repositories using the provided wordlist.
@@ -500,6 +544,7 @@ class BaseGitProvider(ABC):
             "organizations": [],
             "manual_organizations": list(manual_orgs),
             "accessible_repositories": [],
+            "public_repositories_skipped": [],
             "wordlist_size": len(repo_names),
             "total_attempts": 0,
             "successful_attempts": 0,
@@ -564,6 +609,23 @@ class BaseGitProvider(ABC):
                                     private_key_path, owner, repo_name
                                 )
                                 if accessible:
+                                    # Public-repo filtering (PLAN 6.2): a
+                                    # repo readable anonymously is public —
+                                    # probing it adds nothing. Skipped unless
+                                    # --include-public. Only runs for
+                                    # providers with a known HTTPS base.
+                                    if (
+                                        not include_public
+                                        and self.config.https_base
+                                        and await self._is_public_repo(owner, repo_name)
+                                    ):
+                                        results["public_repositories_skipped"].append(
+                                            f"{owner}/{repo_name}"
+                                        )
+                                        # total_attempts is counted once in
+                                        # the finally below — no bump here
+                                        # (fresh-eyes fix: was double-counted).
+                                        continue
                                     accessible_repos.append(
                                         {
                                             "owner": owner,
@@ -630,8 +692,15 @@ class BaseGitProvider(ABC):
             "-i",
             private_key_path,
             "-T",  # Disable pseudo-terminal allocation
-            "-F",
-            "/dev/null",  # Ignore all SSH config files
+        ]
+        if not self.config.use_ssh_config:
+            # Default posture: ignore ~/.ssh/config entirely (PLAN 6.8
+            # opt-in restores it for custom targets).
+            cmd += [
+                "-F",
+                "/dev/null",
+            ]
+        cmd += [
             "-o",
             "StrictHostKeyChecking=no",
             "-o",
@@ -709,8 +778,10 @@ class BaseGitProvider(ABC):
                 stderr=asyncio.subprocess.PIPE,
                 env={
                     "GIT_SSH_COMMAND": (
-                        f"ssh -i {shlex.quote(private_key_path)} -T -F /dev/null "
-                        f"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+                        f"ssh -i {shlex.quote(private_key_path)} -T "
+                        + ("" if self.config.use_ssh_config else "-F /dev/null ")
+                        + "-o StrictHostKeyChecking=no "
+                        + "-o UserKnownHostsFile=/dev/null "
                         f"-o ConnectTimeout={self.timeout} "
                         f"-o IdentitiesOnly=yes "
                         # UseKeychain is macOS-only (see _IS_MACOS note).

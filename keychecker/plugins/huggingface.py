@@ -21,6 +21,8 @@ class HuggingFaceProvider(BaseGitProvider):
         config = ServerConfig(
             name="huggingface", hostname="hf.co", port=22, username="git"
         )
+        # HTTPS base for anonymous public-repo probes (PLAN 6.2)
+        config.https_base = "https://huggingface.co"
         super().__init__(config, timeout, concurrency, show_progress)
 
     ORG_DISCOVERY_CAPABILITY = "heuristic"

@@ -24,6 +24,8 @@ class CodebergProvider(BaseGitProvider):
         config = ServerConfig(
             name="codeberg", hostname="codeberg.org", port=22, username="git"
         )
+        # HTTPS base for anonymous public-repo probes (PLAN 6.2)
+        config.https_base = "https://codeberg.org"
         super().__init__(config, timeout, concurrency, show_progress)
         self.api_token = api_token
 

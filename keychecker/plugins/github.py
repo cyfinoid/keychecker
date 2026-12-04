@@ -31,6 +31,8 @@ class GitHubProvider(BaseGitProvider):
         config = ServerConfig(
             name="github", hostname="github.com", port=22, username="git"
         )
+        # HTTPS base for anonymous public-repo probes (PLAN 6.2)
+        config.https_base = "https://github.com"
         super().__init__(config, timeout, concurrency, show_progress)
         self.api_token = api_token
         self.api_base_url: str = "https://api.github.com"
@@ -270,13 +272,14 @@ class GitHubProvider(BaseGitProvider):
         repo_names: List[str],
         manual_orgs: Optional[List[str]] = None,
         discover_via_api: bool = True,
+        include_public: bool = False,
     ) -> Dict[str, Any]:
         """
         GitHub-specific repository discovery with enhanced features.
         """
         # Use the base implementation but add GitHub-specific enhancements
         results = await super().discover_repositories(
-            private_key_path, repo_names, manual_orgs, discover_via_api
+            private_key_path, repo_names, manual_orgs, discover_via_api, include_public
         )
 
         # Add GitHub-specific metadata
@@ -379,10 +382,16 @@ class GitHubEnterpriseProvider(GitHubProvider):
         repo_names: List[str],
         manual_orgs: Optional[List[str]] = None,
         discover_via_api: bool = True,
+        include_public: bool = False,
     ) -> Dict[str, Any]:
         """Use the base (SSH-only) repository discovery, not GitHub's variant."""
         return await BaseGitProvider.discover_repositories(
-            self, private_key_path, repo_names, manual_orgs, discover_via_api
+            self,
+            private_key_path,
+            repo_names,
+            manual_orgs,
+            discover_via_api,
+            include_public,
         )
 
     async def test_repository_access(

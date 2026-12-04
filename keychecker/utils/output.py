@@ -454,6 +454,13 @@ class OutputFormatter:
         lines.append(f"Accessible repositories: {successful}")
         lines.append(f"Failed attempts: {failed}")
 
+        skipped_public = repo_discovery_results.get("public_repositories_skipped")
+        if skipped_public:
+            lines.append(
+                f"Public repositories skipped: {len(skipped_public)} "
+                f"(readable anonymously — use --include-public to keep them)"
+            )
+
         if repositories:
             # Group repositories by owner (user/organization)
             repos_by_owner: Dict[str, List[Dict[str, Any]]] = {}

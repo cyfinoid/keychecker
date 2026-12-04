@@ -670,3 +670,69 @@ class TestGitHubRateLimits:
         assert result["rate_limited"] is True
         assert "rate limited" in result["org_discovery_note"]
         assert "--github-token" in result["org_discovery_note"]
+
+
+class TestPublicRepoFiltering:
+    """PLAN 6.2: anonymously-readable repos skipped unless --include-public."""
+
+    @staticmethod
+    def _provider(accessible, https_base="https://fake.example.com", public_names=()):
+        provider = FakeProvider(username="alice", accessible=accessible, discovered=[])
+        provider.config.https_base = https_base
+        public = set(public_names)
+
+        async def fake_public(owner, repo):
+            return f"{owner}/{repo}" in public
+
+        provider._is_public_repo = fake_public
+        return provider
+
+    def test_public_repo_skipped_by_default(self):
+        provider = self._provider({"acme/secret"}, public_names={"acme/secret"})
+        result = asyncio.run(
+            provider.discover_repositories("k", ["secret"], manual_orgs=["acme"])
+        )
+        assert result["accessible_repositories"] == []
+        assert result["public_repositories_skipped"] == ["acme/secret"]
+        # attempts counted exactly once per probe (fresh-eyes fix: skipped
+        # repos were double-bumped): username target fails, org target skipped
+        assert result["total_attempts"] == 2
+        assert result["failed_attempts"] == 1
+        assert result["successful_attempts"] == 0
+
+    def test_private_repo_kept(self):
+        provider = self._provider({"acme/secret"})  # probe: not public
+        result = asyncio.run(
+            provider.discover_repositories("k", ["secret"], manual_orgs=["acme"])
+        )
+        assert [r["full_name"] for r in result["accessible_repositories"]] == [
+            "acme/secret"
+        ]
+        assert result["public_repositories_skipped"] == []
+
+    def test_include_public_keeps_everything(self):
+        provider = self._provider({"acme/secret"}, public_names={"acme/secret"})
+        result = asyncio.run(
+            provider.discover_repositories(
+                "k", ["secret"], manual_orgs=["acme"], include_public=True
+            )
+        )
+        assert [r["full_name"] for r in result["accessible_repositories"]] == [
+            "acme/secret"
+        ]
+        assert result["public_repositories_skipped"] == []
+
+    def test_no_https_base_never_filters(self):
+        provider = self._provider(
+            {"acme/secret"}, https_base=None, public_names={"acme/secret"}
+        )
+
+        async def fail_probe(owner, repo):
+            raise AssertionError("probe must not run without https_base")
+
+        provider._is_public_repo = fail_probe
+        result = asyncio.run(
+            provider.discover_repositories("k", ["secret"], manual_orgs=["acme"])
+        )
+        assert len(result["accessible_repositories"]) == 1
+        assert result["public_repositories_skipped"] == []

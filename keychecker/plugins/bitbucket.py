@@ -6,7 +6,12 @@ TODO: Implement Bitbucket-specific functionality.
 
 from typing import Dict, Any, Optional
 
-from .base import BaseGitProvider, ServerConfig, build_repo_url
+from .base import (
+    BaseGitProvider,
+    ServerConfig,
+    build_repo_url,
+    custom_server_display_name,
+)
 
 
 class BitbucketProvider(BaseGitProvider):
@@ -43,3 +48,33 @@ class BitbucketProvider(BaseGitProvider):
         """
         repo_url = build_repo_url(self.config, owner, repo_name)
         return await self._run_git_ls_remote(private_key_path, repo_url)
+
+
+class BitbucketSelfHostedProvider(BitbucketProvider):
+    """Self-hosted Bitbucket Data Center provider (PLAN 6.6).
+
+    Data Center instances use the same SSH banner as the cloud service
+    ("authenticated via ssh key"), so validation is inherited unchanged;
+    only the host configuration differs (``--server
+    bitbucket@git.internal.corp:7999``).
+    """
+
+    def __init__(
+        self,
+        hostname: str,
+        port: int = 22,
+        username: str = "git",
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+    ):
+        """Initialize self-hosted Bitbucket provider."""
+        config = ServerConfig(
+            name=custom_server_display_name("bitbucket", hostname, port),
+            hostname=hostname,
+            port=port,
+            username=username,
+        )
+        # Explicit base init: skips the SaaS fixed-host __init__ (same
+        # pattern as GitHubEnterpriseProvider).
+        BaseGitProvider.__init__(self, config, timeout, concurrency, show_progress)

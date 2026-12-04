@@ -169,15 +169,22 @@ Options:
                         Requires --discovery (or --smart-wordlist).
   --no-org-discovery    Skip automatic org discovery; test only the org(s)
                         given with --org (requires --org)
+  --include-public      Keep publicly-readable repositories in the results
+                        (default: skipped via an anonymous HTTPS probe on
+                        providers with a known HTTPS layout)
   
   --server TARGET       Custom server target, format [TYPE@]HOSTNAME[:PORT]
-                        (TYPE: gitlab, gitea, github, generic — default
-                        generic). Repeatable and comma-separated
+                        (TYPE: gitlab, gitea, github, generic, bitbucket,
+                        azuredevops — TYPE omitted = auto-detect from the
+                        SSH banner). Repeatable and comma-separated
   --servers-file FILE   File with custom server targets, one per line
                         (# comments and blank lines ignored); merged with
                         --server targets
   --ssh-user NAME       SSH login username for custom server targets
                         (default: git); requires --server/--servers-file
+  --use-ssh-config      Honor ~/.ssh/config for custom --server/
+                        --servers-file targets (host aliases,
+                        ProxyJump/ProxyCommand, per-host users)
   
   --github-token TOKEN  GitHub API token for enhanced organization discovery
   --no-progress         Disable progress bars during repository discovery
@@ -298,12 +305,18 @@ Manual `--org` targeting works for every provider regardless of capability.
 Any SSH-reachable Git server can be checked with `--server` (repeatable,
 comma-separated) or `--servers-file` (one target per line, `#` comments and
 blank lines ignored). Target format: `[TYPE@]HOSTNAME[:PORT]` where TYPE
-selects the banner parser — `gitlab`, `gitea`, `github` (GitHub Enterprise)
-or `generic` (default; works with any SSH git server).
+selects the banner parser — `gitlab`, `gitea`, `github` (GitHub Enterprise),
+`bitbucket` (Bitbucket Data Center), `azuredevops` (Azure DevOps Server) or
+`generic` (works with any SSH git server). When TYPE is omitted the server
+type is **auto-detected** from the SSH banner (one probe connection;
+unreachable hosts fall back to `generic`).
 
 ```bash
 # Single custom server
 keychecker ~/.ssh/id_ed25519 --server gitlab@git.corp.example.com:2222
+
+# TYPE omitted — auto-detected from the SSH banner
+keychecker ~/.ssh/id_ed25519 --server git.corp.example.com
 
 # Several servers, with a non-default SSH login user
 keychecker ~/.ssh/id_ed25519 --server gitea@git.dev.example.net \
@@ -311,6 +324,9 @@ keychecker ~/.ssh/id_ed25519 --server gitea@git.dev.example.net \
 
 # Server list from a file
 keychecker ~/.ssh/id_ed25519 --servers-file servers.txt
+
+# Honor ~/.ssh/config (host aliases, ProxyJump/ProxyCommand)
+keychecker ~/.ssh/id_ed25519 --server bitbucket@git.internal.corp --use-ssh-config
 ```
 
 ```text
@@ -319,6 +335,17 @@ gitlab@git.corp.example.com:2222
 gitea@git.dev.example.net
 # generic@git.legacy.example.org   # disabled until DNS is fixed
 ```
+
+#### Cloud platform notes (PLAN 6.5)
+
+- **Google Cloud Source Repositories**: officially **End of Sale** (Google's
+  migration docs, verified 2026-12-03) — no built-in provider; migrate to a
+  supported forge.
+- **AWS CodeCommit**: closure status could not be verified against official
+  pages in this environment; no built-in provider. Existing customers can
+  still check keys via a custom target (its SSH login user is the IAM SSH
+  key ID, not `git`):
+  `keychecker KEY --server generic@git-codecommit.us-east-1.amazonaws.com --ssh-user <IAM-SSH-KEY-ID>`
 
 Notes:
 - Custom targets are validated in addition to any `--validate` providers;

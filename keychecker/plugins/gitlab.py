@@ -25,6 +25,8 @@ class GitLabProvider(BaseGitProvider):
         config = ServerConfig(
             name="gitlab", hostname="gitlab.com", port=22, username="git"
         )
+        # HTTPS base for anonymous public-repo probes (PLAN 6.2)
+        config.https_base = "https://gitlab.com"
         super().__init__(config, timeout, concurrency, show_progress)
 
     # TODO-stub removed: capability metadata (PLAN 5.1) replaces

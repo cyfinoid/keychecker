@@ -12,7 +12,8 @@ import sys
 from typing import Any, Dict, List
 
 from keychecker.core.key_analyzer import SSHKeyAnalyzer
-from keychecker.core.server_validator import ServerValidator
+from keychecker.core.server_validator import ServerValidator, detect_server_type
+from keychecker.plugins.generic import GenericSSHProvider
 from keychecker.plugins.registry import DEFAULT_PROVIDER_NAMES, PROVIDER_NAMES
 from keychecker.utils.output import OutputFormatter
 from keychecker.wordlist import resolve_wordlist
@@ -30,8 +31,17 @@ DEFAULT_PROVIDERS = DEFAULT_PROVIDER_NAMES
 ALL_KEYWORD = "all"
 
 # Software types accepted for custom server targets (--server/--servers-file).
-# "generic" handles any SSH git server without product-specific parsing.
-CUSTOM_SERVER_TYPES = ["gitlab", "gitea", "github", "generic"]
+# "generic" handles any SSH git server without product-specific parsing;
+# bitbucket/azuredevops cover Bitbucket Data Center and Azure DevOps Server
+# (PLAN 6.6).
+CUSTOM_SERVER_TYPES = [
+    "gitlab",
+    "gitea",
+    "github",
+    "generic",
+    "bitbucket",
+    "azuredevops",
+]
 
 
 def _parse_validate(value: str) -> List[str]:
@@ -82,7 +92,8 @@ def _append_csv_row(csv_path: str, row: List[str]) -> None:
 def _parse_server_spec(spec: str) -> Dict[str, Any]:
     """Parse a ``[TYPE@]HOST[:PORT]`` custom server target (issue #63).
 
-    TYPE selects the banner-parsing provider (default: ``generic``); see
+    TYPE selects the banner-parsing provider; when TYPE is omitted the
+    server type is auto-detected from the SSH banner (PLAN 6.4); see
     ``CUSTOM_SERVER_TYPES`` for the accepted values. HOST must be a plain
     hostname or IP; PORT defaults to 22.
 
@@ -96,7 +107,7 @@ def _parse_server_spec(spec: str) -> Dict[str, Any]:
     if not text:
         raise ValueError("empty server specification")
 
-    server_type = "generic"
+    server_type = "auto"
     target = text
     if "@" in text:
         head, _, target = text.partition("@")
@@ -277,6 +288,17 @@ Exit codes:
     )
 
     parser.add_argument(
+        "--include-public",
+        action="store_true",
+        help=(
+            "Keep publicly-readable repositories in the discovery results "
+            "(default: skipped via an anonymous HTTPS probe where the "
+            "provider's HTTPS layout is known — GitHub, GitLab, Gitea, "
+            "Codeberg, Hugging Face)"
+        ),
+    )
+
+    parser.add_argument(
         "--org",
         metavar="ORG",
         action="append",
@@ -306,10 +328,11 @@ Exit codes:
         help=(
             "Custom server target to validate the key against, instead of "
             "(or in addition to) built-in providers. Format: "
-            "[TYPE@]HOSTNAME[:PORT] where TYPE is gitlab, gitea, github or "
-            "generic (default: generic). Repeatable and accepts "
-            "comma-separated values (e.g. --server gitlab@git.corp.com:2222 "
-            "--server gitea@git.dev.net,git.corp.net)."
+            "[TYPE@]HOSTNAME[:PORT] where TYPE is gitlab, gitea, github, "
+            "generic, bitbucket or azuredevops. When TYPE is omitted the "
+            "server type is auto-detected from the SSH banner. Repeatable "
+            "and accepts comma-separated values (e.g. --server "
+            "gitlab@git.corp.com:2222 --server gitea@git.dev.net,git.corp.net)."
         ),
     )
 
@@ -320,6 +343,16 @@ Exit codes:
             "File with custom server targets, one [TYPE@]HOSTNAME[:PORT] "
             "spec per line. Blank lines and # comments are ignored. Merged "
             "with --server targets."
+        ),
+    )
+
+    parser.add_argument(
+        "--use-ssh-config",
+        action="store_true",
+        help=(
+            "Honor ~/.ssh/config for custom --server/--servers-file targets "
+            "(host aliases, ProxyJump/ProxyCommand, IdentityFile). The "
+            "host-key checking posture is unchanged."
         ),
     )
 
@@ -449,26 +482,49 @@ async def run_analysis(args: Any) -> int:
     # JSON output like any built-in provider.
     custom_specs = getattr(args, "server_specs", None) or []
     ssh_user = getattr(args, "ssh_user", None) or "git"
+
+    formatter = OutputFormatter(no_banner=args.no_banner, verbose=args.verbose)
+
+    # `--json -` means stdout must contain only the JSON document, so all
+    # human-readable output is suppressed.
+    json_stdout = bool(args.json) and args.json == "-"
+
+    # Auto-detect server types (PLAN 6.4): a bare --server HOST (no TYPE@)
+    # opens one probe connection with the generic parser and classifies the
+    # banner (gitlab / gitea / bitbucket / github / generic). Unreachable
+    # hosts fall back to generic.
+    for spec in custom_specs:
+        if spec["type"] == "auto":
+            probe = GenericSSHProvider(
+                hostname=spec["hostname"],
+                port=spec["port"],
+                username=ssh_user,
+                timeout=args.timeout,
+                concurrency=1,
+                show_progress=False,
+            )
+            probe_result = await probe.validate_key(args.input_file)
+            spec["type"] = detect_server_type(probe_result.get("banner") or "")
+            if not json_stdout:
+                formatter.print_verbose(
+                    f"Auto-detected server type for {spec['hostname']}: {spec['type']}"
+                )
+
     custom_names = (
         validator.add_custom_servers(
             custom_specs,
             ssh_user=ssh_user,
             show_progress=not args.no_progress,
+            use_ssh_config=args.use_ssh_config,
         )
         if custom_specs
         else []
     )
 
-    formatter = OutputFormatter(no_banner=args.no_banner, verbose=args.verbose)
-
     if custom_names and args.verbose:
         formatter.print_verbose(
             f"Custom server targets: {', '.join(custom_names)} (ssh user: {ssh_user})"
         )
-
-    # `--json -` means stdout must contain only the JSON document, so all
-    # human-readable output is suppressed.
-    json_stdout = bool(args.json) and args.json == "-"
 
     # JSON document assembled as the run progresses; written at the end.
     # schema_version: bumped on any breaking change to this document's
@@ -672,6 +728,7 @@ async def run_analysis(args: Any) -> int:
                 wordlist,
                 manual_orgs,
                 discover_via_api,
+                include_public=args.include_public,
             )
 
             # Add a clear line after progress bars before showing results

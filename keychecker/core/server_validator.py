@@ -6,6 +6,8 @@ import asyncio
 from typing import Dict, Any, Optional, List, AsyncGenerator, cast
 
 from ..plugins import (
+    AzureDevOpsSelfHostedProvider,
+    BitbucketSelfHostedProvider,
     GitHubEnterpriseProvider,
     GitLabSelfHostedProvider,
     GiteaSelfHostedProvider,
@@ -14,15 +16,42 @@ from ..plugins import (
 from ..plugins.base import custom_server_display_name
 from ..plugins.registry import provider_classes
 
+
+def detect_server_type(banner: str) -> str:
+    """
+    Classify a custom server's SSH banner into a custom TYPE (PLAN 6.4).
+
+    Order matters: Gitea's greeting contains "Hi there," which would also
+    match GitHub's generic "Hi <name>!" heuristic, so the more specific
+    signatures are checked first. Unrecognized banners fall back to
+    ``generic`` (works with any SSH git server).
+    """
+    b = (banner or "").lower()
+    if "welcome to gitlab" in b:
+        return "gitlab"
+    if "hi there," in b:
+        return "gitea"
+    if "authenticated via ssh key" in b:
+        return "bitbucket"
+    if "hi " in b:
+        return "github"
+    return "generic"
+
+
 # Provider classes usable for custom server targets (--server/--servers-file),
 # keyed by the TYPE segment of the ``[TYPE@]HOST[:PORT]`` specification.
 # Typed as ``Dict[str, type]`` because the concrete classes share only the
 # abstract BaseGitProvider, which cannot be instantiated directly.
+# bitbucket/azuredevops cover enterprise self-hosted deployments (Bitbucket
+# Data Center, Azure DevOps Server) — their banner handling and SSH
+# invocation are config-driven, so they work against any host (PLAN 6.6).
 CUSTOM_PROVIDER_TYPES: Dict[str, type] = {
     "gitlab": GitLabSelfHostedProvider,
     "gitea": GiteaSelfHostedProvider,
     "github": GitHubEnterpriseProvider,
     "generic": GenericSSHProvider,
+    "bitbucket": BitbucketSelfHostedProvider,
+    "azuredevops": AzureDevOpsSelfHostedProvider,
 }
 
 
@@ -68,6 +97,7 @@ class ServerValidator:
         specs: List[Dict[str, Any]],
         ssh_user: str = "git",
         show_progress: bool = True,
+        use_ssh_config: bool = False,
     ) -> List[str]:
         """Register custom server targets (issue #63).
 
@@ -106,8 +136,14 @@ class ServerValidator:
                 concurrency=self.concurrency,
                 show_progress=show_progress,
             )
+            if use_ssh_config:
+                self.providers[name].config.use_ssh_config = True
             names.append(name)
-        return names
+        # Dedupe display names: an explicit spec and an auto-detected spec
+        # can resolve to the same display name (e.g. --server gitea@host
+        # plus --server host that detects gitea) — the dict keeps one
+        # provider, so the validated-names list must not duplicate it.
+        return list(dict.fromkeys(names))
 
     async def validate_servers_streaming(
         self, private_key_path: str, server_names: List[str]
@@ -198,6 +234,7 @@ class ServerValidator:
         wordlist: Any,
         manual_orgs: Optional[List[str]] = None,
         discover_via_api: bool = True,
+        include_public: bool = False,
     ) -> Dict[str, Any]:
         """
         Discover private repositories accessible with the given key using plugins.
@@ -237,7 +274,11 @@ class ServerValidator:
         return cast(
             Dict[str, Any],
             await provider.discover_repositories(
-                private_key_path, repo_names, manual_orgs, discover_via_api
+                private_key_path,
+                repo_names,
+                manual_orgs,
+                discover_via_api,
+                include_public,
             ),
         )
 

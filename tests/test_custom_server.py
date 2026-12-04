@@ -6,6 +6,7 @@ All tests are hermetic: provider network calls are replaced with fakes, and
 no test performs a real SSH connection.
 """
 
+import asyncio
 import json
 import shlex
 from typing import Any, Dict, List
@@ -35,9 +36,11 @@ from keychecker.plugins.github import GitHubEnterpriseProvider
 class TestParseServerSpec:
     """The [TYPE@]HOST[:PORT] grammar."""
 
-    def test_bare_host_defaults_to_generic_port22(self):
+    def test_bare_host_defaults_to_auto_detected_type(self):
+        # PLAN 6.4: a bare host (no TYPE@) is auto-detected from the SSH
+        # banner during the run; at parse time it carries "auto".
         assert _parse_server_spec("git.corp.com") == {
-            "type": "generic",
+            "type": "auto",
             "hostname": "git.corp.com",
             "port": 22,
         }
@@ -821,3 +824,162 @@ class TestEndToEndCustomServer:
         assert "acme" in repo_doc["organizations"]
         org_doc = doc["organization_discovery"]
         assert "acme" in org_doc["organizations"]
+
+
+class TestServerTypeAutoDetection:
+    """PLAN 6.4: bare --server HOST probes the banner and classifies."""
+
+    @pytest.mark.parametrize(
+        "banner,expected",
+        [
+            ("Welcome to GitLab, @grace!", "gitlab"),
+            ("Hi there, carla! You've successfully authenticated...", "gitea"),
+            ("authenticated via ssh key.", "bitbucket"),
+            ("Hi alice! You've successfully authenticated", "github"),
+            ("", "generic"),
+            ("some totally unrelated text", "generic"),
+            ("Successfully authenticated as ivan via SSH", "generic"),
+        ],
+    )
+    def test_classify(self, banner, expected):
+        from keychecker.core.server_validator import detect_server_type
+
+        assert detect_server_type(banner) == expected
+
+    def test_auto_spec_resolves_to_detected_type(
+        self, monkeypatch, tmp_path, ed25519_key_file
+    ):
+        """E2E: --server barehost.internal auto-detects gitea from banner."""
+        import json as json_mod
+
+        from keychecker import cli
+        from keychecker.plugins.base import BaseGitProvider
+
+        async def fake_ssh(self, private_key_path, command=None):
+            return 0, "", "Hi there, carla! You've successfully authenticated..."
+
+        monkeypatch.setattr(BaseGitProvider, "_run_ssh_command", fake_ssh)
+
+        out = tmp_path / "summary.json"
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "keychecker",
+                ed25519_key_file,
+                "--server",
+                "barehost.internal",
+                "--json",
+                str(out),
+                "--no-banner",
+                "--no-progress",
+            ],
+        )
+        assert cli.main() == 0
+        doc = json_mod.loads(out.read_text())
+        # display name carries the DETECTED type
+        assert set(doc["validation"].keys()) == {"gitea-barehost.internal"}
+        assert doc["validation"]["gitea-barehost.internal"]["username"] == "carla"
+
+    def test_unreachable_auto_spec_falls_back_to_generic(
+        self, monkeypatch, tmp_path, ed25519_key_file
+    ):
+        import json as json_mod
+
+        from keychecker import cli
+        from keychecker.plugins.base import BaseGitProvider
+
+        async def fake_ssh(self, private_key_path, command=None):
+            return 255, "", "ssh: connect to host x port 22: Connection refused"
+
+        monkeypatch.setattr(BaseGitProvider, "_run_ssh_command", fake_ssh)
+        out = tmp_path / "summary.json"
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "keychecker",
+                ed25519_key_file,
+                "--server",
+                "downhost.internal",
+                "--json",
+                str(out),
+                "--no-banner",
+                "--no-progress",
+            ],
+        )
+        # all servers unreachable -> exit 2
+        assert cli.main() == 2
+        doc = json_mod.loads(out.read_text())
+        assert set(doc["validation"].keys()) == {"generic-downhost.internal"}
+        assert doc["validation"]["generic-downhost.internal"]["reachable"] is False
+
+
+class TestUseSshConfig:
+    """PLAN 6.8: --use-ssh-config drops -F /dev/null so ~/.ssh/config applies."""
+
+    def _provider(self, use_ssh_config):
+        from keychecker.plugins.generic import GenericSSHProvider
+
+        provider = GenericSSHProvider("git.corp.com", username="code")
+        provider.config.use_ssh_config = use_ssh_config
+        return provider
+
+    @staticmethod
+    def _capture_exec(monkeypatch, provider):
+
+        captured: Dict[str, Any] = {}
+
+        async def fake_exec(*cmd, **kwargs):
+            captured["cmd"] = list(cmd)
+            captured["env"] = kwargs.get("env")
+
+            class FakeProc:
+                returncode = 0
+
+                async def communicate(self):
+                    return b"", b""
+
+            return FakeProc()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+        return captured
+
+    def test_default_ignores_ssh_config(self, monkeypatch):
+        provider = self._provider(use_ssh_config=False)
+        captured = self._capture_exec(monkeypatch, provider)
+        asyncio.run(provider._run_ssh_command("k"))
+        assert "-F" in captured["cmd"]
+        assert captured["cmd"][captured["cmd"].index("-F") + 1] == "/dev/null"
+
+    def test_use_ssh_config_drops_devnull_flag(self, monkeypatch):
+        provider = self._provider(use_ssh_config=True)
+        captured = self._capture_exec(monkeypatch, provider)
+        asyncio.run(provider._run_ssh_command("k"))
+        assert "-F" not in captured["cmd"]
+
+    def test_git_ls_remote_git_ssh_command_respects_flag(self, monkeypatch):
+        import asyncio
+
+        provider = self._provider(use_ssh_config=True)
+        captured = self._capture_exec(monkeypatch, provider)
+        asyncio.run(provider._run_git_ls_remote("k", "git@git.corp.com:acme/x.git"))
+        ssh_cmd = captured["env"]["GIT_SSH_COMMAND"]
+        assert "-F /dev/null" not in ssh_cmd
+        # security posture unchanged
+        assert "StrictHostKeyChecking=no" in ssh_cmd
+
+    def test_validator_passes_flag_to_custom_providers(self, monkeypatch):
+        validator = ServerValidator(show_progress=False)
+        names = validator.add_custom_servers(
+            [{"type": "generic", "hostname": "h.com", "port": 22}],
+            ssh_user="git",
+            use_ssh_config=True,
+        )
+        assert validator.providers[names[0]].config.use_ssh_config is True
+
+    def test_validator_default_keeps_flag_off(self):
+        validator = ServerValidator(show_progress=False)
+        names = validator.add_custom_servers(
+            [{"type": "generic", "hostname": "h.com", "port": 22}],
+            ssh_user="git",
+        )
+        assert validator.providers[names[0]].config.use_ssh_config is False
