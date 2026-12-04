@@ -8,9 +8,23 @@ Keep this file high-level: one bullet per user-visible change, grouped under the
 right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 `DETAILED_CHANGELOG.md` instead.
 
-## [Unreleased]
-
 ### Added
+
+- CI: test matrix now spans Linux/macOS/Windows × Python 3.10–3.13
+  (`fail-fast: false`) — exercises the macOS-only `UseKeychain` branch
+  and backs the `OS Independent` classifier (PLAN 7.1); a weekly
+  scheduled full-CI run lands Monday 03:17 UTC (PLAN 7.5).
+- `.pre-commit-config.yaml` (PLAN 7.2): ruff lint + format hooks pinned
+  to ruff-pre-commit **v0.16.10** — the same ruff as the dev group and
+  CI — with `pre-commit` added to the dev dependency group.
+
+### Changed
+
+- mypy now type-checks `tests/` as well as `keychecker/` (PLAN 7.3):
+  `disallow_untyped_defs` relaxed for `tests/*` via pyproject overrides
+  while `check_untyped_defs` stays on; local (`scripts/test.sh`) and CI
+  lint job both cover it. Test fake idioms adjusted to `setattr` so the
+  deeper check passes.
 
 - Server-type auto-detection (PLAN 6.4): `--server HOST` without a TYPE
   probes the SSH banner and classifies the parser (gitlab / gitea /

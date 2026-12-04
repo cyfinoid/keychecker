@@ -219,6 +219,11 @@ into the schedule (maintainer decision, same day):
 
 ## Phase 7 — CI & contributor tooling (continuous, no release dependency)
 
+**Status: implemented 2026-12-03 — commit hashes pending maintainer
+signature. 3-OS × 4-Python CI matrix + weekly schedule; mypy covers
+tests/ (overrides documented); ruff pre-commit hooks pinned to the
+matching toolchain version; 7.4 verified as already active.**
+
 | # | Task | Notes |
 |---|------|-------|
 | 7.1 | Add `windows-latest` + `macos-latest` to the CI test matrix | Classifier claims `OS Independent`; the macOS-only `UseKeychain` branch is currently never exercised anywhere |

@@ -9,6 +9,73 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 7 CI & contributor tooling: 3-OS matrix, mypy on tests, pre-commit
+
+**Summary:** PLAN Phase 7 executed. CI test matrix expanded to
+Linux/macOS/Windows × Python 3.10–3.13 (12 jobs, fail-fast off), a
+weekly scheduled full-CI run added, mypy extended to `tests/` with
+pragmatic overrides, and ruff pre-commit hooks introduced — pinned to
+the exact same ruff version as the dev group (verified v0.16.10 exists
+as a ruff-pre-commit tag via the GitHub API; SHA-pinned
+f12be1ebaa5351c1fc76472de98db2c3446c8253).
+
+**Changes:**
+- `.github/workflows/ci.yml`: test matrix `os: [ubuntu, macos, windows]`
+  × `python-version: [3.10–3.13]`, `fail-fast: false`, `runs-on` from
+  the matrix; `schedule: cron '17 3 * * 1'` (Monday, off-peak vs the
+  osv-scanner Thu 02:23 and scorecard crons); lint job mypy scope now
+  `keychecker/ tests/`. Coverage gate (7.4) already active from Phase 2
+  — the test job runs `--cov` and pytest-cov enforces `fail_under=74`.
+- `pyproject.toml`: `[[tool.mypy.overrides]] module = "tests.*"` —
+  `disallow_untyped_defs`/`disallow_untyped_calls` relaxed (test fake
+  idioms don't demand annotations) with `check_untyped_defs = true`
+  (deeper checking, which surfaced and fixed 8 fake-idiom type issues:
+  method-assign fakes moved to `setattr`, ClassVar shadowing via
+  setattr, `_session`/`_sleeps` private attrs, one intentionally
+  type-wrong `_merge_orgs` call wrapped in `cast(Any, ...)` with an
+  explanatory comment). `pre-commit>=3.5.0` added to the dev group.
+- `.pre-commit-config.yaml` (new): ruff + ruff-format hooks, rev
+  SHA-pinned, comment documents the "bump together with the ruff dev
+  dependency" policy.
+- `CONTRIBUTING.md`: pre-commit usage section.
+
+**Verification:**
+- Fresh-eyes subagent review: all 4 claims verified REAL-as-stated
+  (matrix/runs-on/cron syntax correct; mypy override demonstrably
+  active via tests/__init__.py package resolution + untyped-helper
+  proof; pre-commit SHA confirmed = v0.16.10 tag via GitHub API;
+  setattr conversions behavior-preserving). 2 MINOR nuances applied:
+  canonical `ruff-check` hook id (legacy `ruff` alias could be dropped
+  upstream) and CONTRIBUTING scope wording (pre-commit lints all Python
+  files, CI scopes to keychecker/ tests/). Cosmetic comment wrap fixed.
+  Post-fix gates: 383 passed, mypy/ruff clean, YAML valid; review
+  record refreshed per AGENTS.md.
+- `scripts/test.sh`: mypy scope updated to match CI.
+
+**Verification note:** ruff-pre-commit v0.16.10 was confirmed to exist
+(tags API) before pinning — matching the project ruff exactly so local
+hooks and CI cannot disagree; the latest (v0.17.6) would have drifted
+the toolchain.
+
+**Commands:**
+- `pytest tests/ -q --cov=keychecker` → 383 passed; `mypy keychecker/
+  tests/` → clean across 46 files; `uv lock` (scratch uv 0.13.4) +
+  `uv lock --check` → in sync; YAML parse checks on both config files;
+  ruff/format clean; aidc-scan clean.
+
+**Notes:**
+- macOS/Windows matrix jobs may surface platform-only failures on their
+  first run — that is the point of 7.1 (the UseKeychain branch has never
+  been executed by CI); triage as follow-ups if they appear.
+- PLAN 7.4 (coverage gate in CI) was already satisfied by the Phase 2
+  wiring; verified rather than changed.
+- The 7.5 "weekly scheduled full-CI run" adds `schedule` to ci.yml;
+  osv-scanner (weekly) and scorecard (weekly) crons already existed.
+
+
+
+---
+
 ## 2026-12-03 — Phase 6 (part 2): auto-detect, public filtering, SSH config, enterprise types, platform decisions
 
 **Summary:** PLAN 6.2, 6.4, 6.5, 6.6 and 6.8 implemented, completing
