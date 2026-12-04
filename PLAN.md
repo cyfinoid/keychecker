@@ -3,6 +3,11 @@
 _Created 2026-12-03 from a full-project review (code, tests, CI, packaging,
 docs). Every item below was reviewed and accepted by the maintainer._
 
+**STATUS 2026-12-04: ALL PHASES IMPLEMENTED.** Version bumped to 1.8.0
+(single upgrade per the execution model). 399 tests, 80% branch
+coverage; all gates clean at release. This file remains as the
+implementation record.
+
 The plan is organized into 8 phases with explicit sequencing so that risky
 work (the architecture refactor) happens only after a test safety net exists.
 

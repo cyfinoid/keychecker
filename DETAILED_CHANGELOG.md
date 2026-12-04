@@ -9,6 +9,53 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Release prep: 1.8.0
+
+**Summary:** Version bumped 1.7.0 → 1.8.0 via `scripts/version.sh`
+(run with the scratch uv 0.13.4 — the system uv 0.10.12 is rejected by
+`[tool.uv] required-version`). CHANGELOG `[Unreleased]` promoted to
+`[1.8.0] - 2026-12-04` with a fresh empty `[Unreleased]` skeleton;
+duplicate `### Changed` headings inside the release section merged and
+the Phase 8 bullets (batch mode, FIDO2/sk, PPK — missing after an
+earlier failed edit) restored. SBOM artifacts NOT regenerated locally
+per the Phase 2 policy — CI produces them as workflow artifacts.
+
+**How:**
+- `pyproject.toml` + `keychecker/__init__.py` → 1.8.0 (the two places
+  `publish.yml` cross-checks against the release tag).
+- `uv.lock`: re-locked (scratch uv) — keychecker entry 1.8.0,
+  `uv lock --check` in sync.
+- Wheel verification: 39 files; `keychecker/data/default_wordlist.txt`
+  shipped (package-data, PLAN 6.7); no `sbom/` leakage; twine check
+  PASSED for both artifacts (scratch `uv build` + `uv tool run twine`).
+- Release content (8 phases): correctness fixes (GIT_SSH_COMMAND
+  quoting/known_hosts, exit-code precedence/exit-0 coercion), hygiene
+  (asyncssh removal, dead code, coverage gate, SBOM policy), test
+  safety net (+243 tests → 399, 80% branch coverage), architecture
+  refactor (registry, template method, −1,065 lines), org discovery
+  (capabilities + token-gated APIs + schema_version), discovery
+  features (rate limits, public filtering, smart/bundled wordlists,
+  auto-detect, enterprise types), CI expansions (3-OS matrix, mypy on
+  tests, pre-commit), key formats (FIDO2/sk, PPK) + batch mode.
+
+**Commands:**
+- `PATH=/tmp/opencode/uvenv/bin:$PATH ./scripts/version.sh 1.8.0`
+- `uv lock` + `uv lock --check`
+- Scratch-copy build: `uv build` + `uv tool run twine check dist/*`
+  → PASSED ×2; wheel inspected (wordlist in, sbom out).
+- Full gates: 399 passed, ruff format/check + mypy (48 files) clean,
+  aidc-scan clean.
+
+**Notes:**
+- Release publish flow: maintainer commits, pushes, creates the
+  `v1.8.0` tag/release — `publish.yml` triggers on release publication
+  (trusted publishing / OIDC, no long-lived tokens) and cross-checks
+  the tag against pyproject + `__init__` versions.
+
+
+
+---
+
 ## 2026-12-03 — Phase 8: FIDO2/sk keys, PuTTY PPK analysis, batch mode
 
 **Summary:** PLAN Phase 8 executed — the last feature phase. FIDO2/sk

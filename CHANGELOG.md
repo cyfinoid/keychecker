@@ -8,8 +8,39 @@ Keep this file high-level: one bullet per user-visible change, grouped under the
 right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 `DETAILED_CHANGELOG.md` instead.
 
+## [Unreleased]
+
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [1.8.0] - 2026-12-04
+
+### Added
+
+- Batch/directory mode (PLAN 8.3): `keychecker ~/keys/` analyzes and
+  validates every key file in one run — per-key errors are isolated, the
+  combined `--json` document carries `"batch": true`, a per-key `results`
+  array and a `summary` with exit-code counts (CSV appends one row per
+  key). Exit-code aggregation: highest per-key severity wins
+  (4 > 3 > 2 > 1 > 0).
+- FIDO2/hardware-backed key support (PLAN 8.1): `sk-ssh-ed25519` and
+  `sk-ecdsa-sha2-nistp256` private keys are analyzed structurally (type,
+  application, bits, fingerprints, public key line, hardware-backed
+  flag) — previously they failed as "unrecognized" and the run aborted
+  before server validation, even though `ssh` handles sk keys natively.
+- PuTTY PPK support (PLAN 8.2): v2/v3 PPK files are analyzed (key type,
+  fingerprints, public key line, encryption, comment) with an explicit
+  `validation_skipped` note — `ssh` requires OpenSSH/PEM keys; the
+  README documents the `puttygen -O private-openssh` conversion path.
 - CI: test matrix now spans Linux/macOS/Windows × Python 3.10–3.13
   (`fail-fast: false`) — exercises the macOS-only `UseKeychain` branch
   and backs the `OS Independent` classifier (PLAN 7.1); a weekly
@@ -41,8 +72,6 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 - Enterprise targets (PLAN 6.6): `--server` TYPE now also accepts
   `bitbucket` (Bitbucket Data Center) and `azuredevops` (Azure DevOps
   Server) via new self-hosted provider subclasses.
-
-### Changed
 
 - A bare `--server HOST` (no `TYPE@`) now defaults to auto-detection
   (previously `generic`). Google Cloud Source Repositories is verified
@@ -76,12 +105,11 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   "none") and `org_discovery_note` — every provider now reports *why*
   auto-discovery did not run instead of silently returning an empty
   list (PLAN 5.1/5.3).
-
 - `PLAN.md`: a phased improvement plan (8 phases — correctness fixes,
   hygiene, provider test safety net, architecture refactor, organization
   discovery, discovery features, key-format coverage and batch mode, CI
-  expansion) executed as incremental commits under a single upcoming
-  version upgrade; supersedes the README roadmap as the working backlog.
+  expansion) executed as incremental commits under a single version
+  upgrade; supersedes the README roadmap as the working backlog.
 - `CONTRIBUTING.md`: setup, workflow, test conventions (hermetic, faked
   network), changelog rules, and provider add-checklist.
 - `docs/security.md`: data-handling notes (in-memory key processing, the
@@ -89,8 +117,6 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   handling), the repository's supply-chain automation matrix, and the
   env-in/exit-code-out SBOM pipeline contract referenced by
   `.github/workflows/sbom.yml`.
-
-### Changed
 
 - `--org` / `--no-org-discovery` also accept `--smart-wordlist` as the
   repository-discovery source (previously `--discovery` only).
