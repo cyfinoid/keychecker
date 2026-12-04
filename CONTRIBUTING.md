@@ -52,6 +52,18 @@ uv run pytest -v tests/
 4. Run `./scripts/test.sh` — ruff, mypy, and pytest must pass; bandit and
    pip-audit findings are surfaced as warnings and should be triaged
    (fixed or justified) rather than ignored.
+
+### Pre-commit hooks
+
+Local pre-commit hooks run the same ruff rules and version as CI before each commit (pre-commit lints all Python files, CI scopes to keychecker/ and tests/):
+
+```bash
+uv run pre-commit install     # activate for this repo
+uv run pre-commit run --all-files
+```
+
+The hook rev is pinned to the same ruff version as the dev group — bump
+`.pre-commit-config.yaml` and the `ruff` dev dependency together.
 5. Update both changelogs (see below).
 6. Open a pull request.
 

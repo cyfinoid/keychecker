@@ -136,7 +136,12 @@ class TestOrgMergeHelpers:
         ]
 
     def test_merge_drops_falsey(self):
-        assert BaseGitProvider._merge_orgs(["", "acme"], ["", None]) == ["acme"]
+        from typing import Any, cast
+
+        # None in a str list is type-wrong on purpose — the helper must
+        # still drop it (defensive behavior)
+        falsy = cast(Any, ["", None])
+        assert BaseGitProvider._merge_orgs(["", "acme"], falsy) == ["acme"]
 
     @pytest.mark.parametrize(
         "base,manual,via_api,expected",
@@ -250,9 +255,10 @@ def _github(username="alice", api_orgs=None, accessible=None):
     async def fake_access(_path, owner, repo):
         return f"{owner}/{repo}" in accessible
 
-    provider.identify_user = fake_identify
-    provider._get_user_organizations_via_api = fake_api
-    provider.test_repository_access = fake_access
+    # instance-attribute fakes via setattr (mypy: not method overrides)
+    setattr(provider, "identify_user", fake_identify)
+    setattr(provider, "_get_user_organizations_via_api", fake_api)
+    setattr(provider, "test_repository_access", fake_access)
     return provider
 
 
@@ -463,7 +469,8 @@ class TestOrgCapabilityReporting:
 
     def _provider(self, capability, **kwargs):
         provider = FakeProvider(**kwargs)
-        provider.ORG_DISCOVERY_CAPABILITY = capability
+        # ClassVar shadowed per-instance (fake capability) via setattr
+        setattr(provider, "ORG_DISCOVERY_CAPABILITY", capability)
         return provider
 
     def test_none_capability_skips_discovery_and_reports(self):
@@ -545,9 +552,9 @@ class TestGitHubRateLimits:
         # Direct instance: the _github() helper stubs the very method under
         # test; here we exercise the real API path against a fake session.
         provider = GitHubProvider(show_progress=False)
-        provider._session = _FakeSession(responses)
         sleeps: list = []
-        provider._sleeps = sleeps
+        setattr(provider, "_session", _FakeSession(responses))
+        setattr(provider, "_sleeps", sleeps)
         return provider, sleeps
 
     async def _call(self, provider, monkeypatch, sleeps):
@@ -684,7 +691,7 @@ class TestPublicRepoFiltering:
         async def fake_public(owner, repo):
             return f"{owner}/{repo}" in public
 
-        provider._is_public_repo = fake_public
+        setattr(provider, "_is_public_repo", fake_public)
         return provider
 
     def test_public_repo_skipped_by_default(self):

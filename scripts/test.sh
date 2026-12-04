@@ -59,7 +59,7 @@ uv run ruff check keychecker/ tests/ || {
 }
 
 echo "🔍 Running type checking..."
-uv run mypy keychecker/ || {
+uv run mypy keychecker/ tests/ || {
     echo "❌ Type checking issues found."
     exit 1
 }

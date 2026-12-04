@@ -5,18 +5,27 @@ on:
     branches: [ main, develop ]
   pull_request:
     branches: [ main ]
+  # Weekly full-CI run (PLAN 7.5) — Monday 03:17 UTC, off-peak slot
+  # distinct from the osv-scanner (Thu 02:23) and scorecard crons.
+  schedule:
+    - cron: '17 3 * * 1'
 
 # Security: No default permissions - each job specifies its own
 permissions: {}
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # PLAN 7.1: full matrix across Linux/macOS/Windows — the classifier
+    # claims OS Independent and the macOS-only UseKeychain branch needs a
+    # runner that exercises it.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.10', '3.11', '3.12', '3.13']
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read  # Required to checkout repository contents
-    strategy:
-      matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13']
     
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -67,7 +76,9 @@ jobs:
         uv run ruff format --check keychecker/ tests/
     
     - name: Run type checking
-      run: uv run mypy keychecker/
+      # PLAN 7.3: tests included (disallow_untyped_defs relaxed for tests/*
+      # via pyproject overrides; check_untyped_defs still applies)
+      run: uv run mypy keychecker/ tests/
 
   security:
     runs-on: ubuntu-latest
