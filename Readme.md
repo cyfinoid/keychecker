@@ -10,8 +10,13 @@ _A fast CLI tool to fingerprint SSH private keys and identify which Git hosting 
 ## ✨ Features
 
 ### 🔍 Key Intelligence
-- **Multi-format support**: OpenSSH, PEM, and DER private key formats
-- **Key type detection**: `ed25519`, `rsa`, `ecdsa`, `dsa` with security analysis
+- **Multi-format support**: OpenSSH, PEM, DER, PuTTY PPK (v2/v3) and
+  FIDO2/hardware-backed (`sk`) private key formats
+- **Key type detection**: `ed25519`, `rsa`, `ecdsa`, `dsa`, `ed25519-sk`,
+  `ecdsa-sk` with security analysis (FIDO2 keys flagged as hardware-backed;
+  analyzed structurally — no token required)
+- **Batch mode**: point at a directory — every key file is analyzed and
+  validated in one run with a combined JSON report and per-key exit codes
 - **Security validation**: Flags deprecated/insecure algorithms and weak key sizes
 - **Passphrase detection**: Identifies if private keys are encrypted
 - **Metadata extraction**: Public key, fingerprints (SHA256/MD5), and comments
@@ -131,6 +136,35 @@ keychecker ~/.ssh/id_rsa --validate github --discovery repo_names.txt --org acme
 ```
 
 ---
+
+## 🗂 Batch Mode & Additional Key Formats
+
+### Batch Mode (directory input)
+
+```bash
+# Analyze + validate every key file in a directory (one combined report)
+keychecker ~/keys/ --no-validate --json batch-report.json
+
+# With CSV (one row per key) — per-key errors are isolated, not fatal
+keychecker ~/keys/ --validate github --csv results.csv
+```
+
+Batch mode skips dotfiles and `*.pub` files. The combined JSON document
+carries `"batch": true`, a per-key `results` array and a `summary` with
+exit-code counts. Exit-code aggregation: the highest-severity per-key code
+wins (4 > 3 > 2 > 1 > 0) — a batch exits 0 only when every key does.
+
+### FIDO2 / Hardware Keys
+
+`sk-` keys (`ed25519-sk`, `ecdsa-sk`) are analyzed structurally — no
+hardware token required — and server validation runs normally (`ssh`
+handles them natively). Security output marks them `hardware_backed`.
+
+### PuTTY PPK Keys
+
+PPK v2/v3 files are analyzed (type, fingerprints, public key, encryption,
+comment). Server validation is skipped with an explicit note — `ssh`
+requires OpenSSH/PEM keys; convert with `puttygen -O private-openssh`.
 
 ## 📖 Usage Reference
 

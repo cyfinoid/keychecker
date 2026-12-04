@@ -59,6 +59,33 @@ class SSHKeyAnalyzer:
         # stderr as raw Python warnings.
         deprecation_warnings: List[str] = []
 
+        key_data_str = key_data.decode("utf-8", errors="ignore")
+
+        # PuTTY PPK files (PLAN 8.2): not OpenSSL-parseable — analyze
+        # structurally before the loader loop runs.
+        if "PuTTY-User-Key-File-" in key_data_str:
+            return self._analyze_ppk_key(key_data, key_path)
+
+        # FIDO2/hardware-backed keys (PLAN 8.1): cryptography refuses to
+        # load sk private keys (UnsupportedAlgorithm) — detect them
+        # structurally from the OpenSSH container's public blob so analysis
+        # and server validation (ssh handles sk keys natively) proceed.
+        if "BEGIN OPENSSH PRIVATE KEY" in key_data_str:
+            body = "".join(
+                ln.strip()
+                for ln in key_data_str.strip().splitlines()[1:]
+                if not ln.startswith("-----")
+            )
+            try:
+                raw = base64.b64decode("".join(body.split()), validate=True)
+            except Exception:
+                raw = b""
+            container = self._parse_openssh_container(raw)
+            if container is not None:
+                blob_info = self._parse_sk_public_blob(container["public_blob"])
+                if blob_info is not None:
+                    return self._analyze_sk_key(key_data, container, key_path)
+
         with warnings.catch_warnings(record=True) as caught_warnings:
             warnings.simplefilter("always")
 
@@ -399,6 +426,246 @@ class SSHKeyAnalyzer:
             return str(parts[2])
 
         return None
+
+    def _read_sshstr(self, data: bytes, offset: int) -> Any:
+        """
+        Read an SSH wire-format string (uint32 length + bytes).
+
+        Returns ``(value, next_offset)``; raises ``ValueError`` when the
+        length field runs past the buffer.
+        """
+        import struct
+
+        if offset + 4 > len(data):
+            raise ValueError("truncated SSH string length")
+        (length,) = struct.unpack(">I", data[offset : offset + 4])
+        end = offset + 4 + length
+        if end > len(data):
+            raise ValueError("truncated SSH string body")
+        return data[offset + 4 : end], end
+
+    def _parse_openssh_container(self, raw: bytes) -> Optional[Dict[str, Any]]:
+        """
+        Parse the outer OpenSSH private-key container (PLAN 8.1).
+
+        Layout: ``openssh-key-v1\\0`` + ciphername + kdfname + kdfoptions +
+        nkeys + public_blob + (private section). Returns
+        ``{"ciphername", "kdfname", "public_blob"}`` or ``None`` when the
+        structure doesn't match.
+        """
+        if not raw.startswith(b"openssh-key-v1\x00"):
+            return None
+        offset = len(b"openssh-key-v1\x00")
+        try:
+            ciphername, offset = self._read_sshstr(raw, offset)
+            kdfname, offset = self._read_sshstr(raw, offset)
+            _kdfoptions, offset = self._read_sshstr(raw, offset)
+            import struct
+
+            if offset + 4 > len(raw):
+                return None
+            (nkeys,) = struct.unpack(">I", raw[offset : offset + 4])
+            offset += 4
+            if nkeys < 1:
+                return None
+            public_blob, offset = self._read_sshstr(raw, offset)
+        except ValueError:
+            return None
+        return {
+            "ciphername": ciphername.decode("utf-8", errors="ignore"),
+            "kdfname": kdfname.decode("utf-8", errors="ignore"),
+            "public_blob": public_blob,
+        }
+
+    def _parse_sk_public_blob(self, public_blob: bytes) -> Optional[Dict[str, Any]]:
+        """
+        Parse a FIDO2/sk public-key blob (PLAN 8.1).
+
+        Layout: keytype string + application string + key material
+        (ed25519: 32-byte public; ecdsa: curve name + Q point). Returns
+        ``{"key_type", "algorithm", "application", "bits", "curve"}`` or
+        ``None`` for non-sk blobs.
+        """
+        offset = 0
+        try:
+            key_type_bytes, offset = self._read_sshstr(public_blob, offset)
+            key_type = key_type_bytes.decode("utf-8", errors="ignore")
+            if not key_type.startswith("sk-"):
+                return None
+            bits = None
+            curve = None
+            if key_type == "sk-ssh-ed25519@openssh.com":
+                # PROTOCOL.u2f wire order: keytype, public key, application
+                # (application LAST — verified against ssh-keygen output)
+                pub, offset = self._read_sshstr(public_blob, offset)
+                application, offset = self._read_sshstr(public_blob, offset)
+                bits = len(pub) * 8
+            elif key_type == "sk-ecdsa-sha2-nistp256@openssh.com":
+                # keytype, curve name, Q point, application
+                curve_bytes, offset = self._read_sshstr(public_blob, offset)
+                _q, offset = self._read_sshstr(public_blob, offset)
+                application, offset = self._read_sshstr(public_blob, offset)
+                curve = curve_bytes.decode("utf-8", errors="ignore")
+                bits = 256
+            else:
+                return None
+        except ValueError:
+            return None
+        return {
+            "key_type": key_type,
+            "algorithm": key_type,
+            "application": application.decode("utf-8", errors="ignore"),
+            "bits": bits,
+            "curve": curve,
+        }
+
+    def _analyze_sk_key(
+        self, key_data: bytes, container: Dict[str, Any], key_path: str
+    ) -> Dict[str, Any]:
+        """
+        Structural analysis of a FIDO2/hardware-backed private key (PLAN 8.1).
+
+        cryptography cannot load sk private keys (UnsupportedAlgorithm), but
+        the OpenSSH container exposes the public blob — enough for type,
+        application, fingerprints and the public key line. Server validation
+        still works: ``ssh -i`` handles sk keys natively.
+        """
+        blob = container["public_blob"]
+        info = self._parse_sk_public_blob(blob)
+        if info is None:  # defensive: caller only invokes for sk blobs
+            raise ValueError("FIDO2 key structure unrecognized")
+
+        key_type_short = (
+            "ed25519-sk"
+            if info["key_type"] == "sk-ssh-ed25519@openssh.com"
+            else "ecdsa-sk"
+        )
+        blob_b64 = base64.b64encode(blob).decode("utf-8")
+        public_key_str = f"{info['key_type']} {blob_b64}"
+        encrypted = container["ciphername"] != "none"
+
+        return {
+            "input": key_path,
+            "key": {
+                "type": key_type_short,
+                "bits": info["bits"],
+                "passphrase": encrypted,
+                "algorithm": info["algorithm"],
+                "curve": info["curve"],
+                "application": info["application"],
+                "hardware_backed": True,
+            },
+            "public_key": {
+                "key_string": public_key_str,
+                "fingerprint_sha256": self._generate_fingerprint(
+                    public_key_str, "sha256"
+                ),
+                "fingerprint_md5": self._generate_fingerprint(public_key_str, "md5"),
+                "comment": None,
+            },
+            "security": {
+                "deprecated": False,
+                "insecure": False,
+                "encrypted": encrypted,
+                "hardware_backed": True,
+            },
+            "insights": {},
+            "warnings": [
+                "FIDO2/hardware-backed key analyzed structurally "
+                "(application: {})".format(info["application"] or "none")
+            ],
+        }
+
+    def _analyze_ppk_key(self, key_data: bytes, key_path: str) -> Dict[str, Any]:
+        """
+        Structural analysis of a PuTTY PPK private key, versions 2 and 3
+        (PLAN 8.2).
+
+        The PPK public blob IS the standard SSH wire-format public key, so
+        type, fingerprints and the public line are fully derived. Server
+        validation is skipped: ssh consumes OpenSSH/PEM keys, not PPK — the
+        analysis carries ``validation_skipped`` with the reason.
+        """
+        text = key_data.decode("utf-8", errors="ignore")
+        version = None
+        encryption = None
+        comment = None
+        public_lines: List[str] = []
+        in_public = False
+        remaining = 0
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith("PuTTY-User-Key-File-"):
+                version = line.split(":", 1)[0].rsplit("-", 1)[1]
+            elif line.startswith("Encryption:"):
+                encryption = line.split(":", 1)[1].strip()
+            elif line.startswith("Comment:"):
+                comment = line.split(":", 1)[1].strip() or None
+            elif line.startswith("Public-Lines:"):
+                try:
+                    remaining = int(line.split(":", 1)[1].strip())
+                except ValueError:
+                    remaining = 0
+                in_public = True
+            elif in_public and remaining > 0:
+                public_lines.append(line)
+                remaining -= 1
+                if remaining == 0:
+                    in_public = False
+
+        if not version or not public_lines:
+            raise ValueError("PuTTY PPK structure unrecognized")
+
+        blob = base64.b64decode("".join(public_lines), validate=True)
+        key_type_bytes, offset = self._read_sshstr(blob, 0)
+        key_type = key_type_bytes.decode("utf-8", errors="ignore")
+        type_map = {
+            "ssh-ed25519": "ed25519",
+            "ssh-rsa": "rsa",
+            "ssh-dss": "dsa",
+            "ecdsa-sha2-nistp256": "ecdsa",
+            "ecdsa-sha2-nistp384": "ecdsa",
+            "ecdsa-sha2-nistp521": "ecdsa",
+        }
+        key_type_short = type_map.get(key_type, key_type)
+        public_key_str = f"{key_type} {''.join(public_lines)}"
+        encrypted = (encryption or "none").lower() != "none"
+
+        return {
+            "input": key_path,
+            "key": {
+                "type": key_type_short,
+                "bits": None,
+                "passphrase": encrypted,
+                "algorithm": key_type,
+                "format": f"putty-ppk-v{version}",
+            },
+            "public_key": {
+                "key_string": public_key_str,
+                "fingerprint_sha256": self._generate_fingerprint(
+                    public_key_str, "sha256"
+                ),
+                "fingerprint_md5": self._generate_fingerprint(public_key_str, "md5"),
+                "comment": comment,
+            },
+            "security": {
+                # bits unknown from the PPK header alone — algorithm
+                # strength is deliberately not assessed
+                "deprecated": None,
+                "insecure": None,
+                "encrypted": encrypted,
+            },
+            "insights": {},
+            "warnings": [
+                "PuTTY PPK format (v{}): server validation is skipped — "
+                "ssh requires OpenSSH/PEM keys. Convert with "
+                "`puttygen -O private-openssh` for full validation.".format(version)
+            ],
+            "validation_skipped": (
+                "PuTTY PPK keys are not supported for server validation "
+                "(ssh requires OpenSSH/PEM format)"
+            ),
+        }
 
     def _generate_fingerprint(
         self, public_key_str: str, hash_type: str = "sha256"

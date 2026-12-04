@@ -4,12 +4,14 @@ Command-line interface for KeyChecker.
 
 import argparse
 import asyncio
+import copy
 import csv
 import json
 import os
 import re
 import sys
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from keychecker.core.key_analyzer import SSHKeyAnalyzer
 from keychecker.core.server_validator import ServerValidator, detect_server_type
@@ -455,8 +457,12 @@ Exit codes:
     return parser
 
 
-async def run_analysis(args: Any) -> int:
-    """Run the key analysis with the given arguments."""
+async def run_analysis(args: Any, doc_sink: Optional[List[Dict]] = None) -> int:
+    """Run the key analysis with the given arguments.
+
+    When ``doc_sink`` is a list (batch mode, PLAN 8.3), the per-key JSON
+    document is appended to it instead of being written to ``args.json``.
+    """
     # Get API tokens from CLI args or environment
     github_token = args.github_token or os.environ.get("GITHUB_TOKEN")
     gitea_token = getattr(args, "gitea_token", None) or os.environ.get("GITEA_TOKEN")
@@ -539,6 +545,7 @@ async def run_analysis(args: Any) -> int:
         "security": None,
         "insights": None,
         "warnings": None,
+        "validation_skipped": None,
         "validation": None,
         "organization_discovery": None,
         "repository_discovery": None,
@@ -563,6 +570,7 @@ async def run_analysis(args: Any) -> int:
             "security",
             "insights",
             "warnings",
+            "validation_skipped",
         ):
             json_doc[section] = analysis_result.get(section)
 
@@ -600,7 +608,7 @@ async def run_analysis(args: Any) -> int:
 
         # Validate against servers
         validation_results = None
-        if servers_to_validate:
+        if servers_to_validate and not analysis_result.get("validation_skipped"):
             if args.verbose:
                 formatter.print_verbose(
                     f"Validating against servers: {', '.join(servers_to_validate)}"
@@ -653,10 +661,16 @@ async def run_analysis(args: Any) -> int:
             if args.verbose:
                 formatter.print_verbose(f"CSV summary row appended to: {args.csv}")
 
-        # Run repository discovery if requested
+        # Run repository discovery if requested — skipped for formats ssh
+        # cannot use (PuTTY PPK): validation_skipped covers org/repo
+        # discovery too (fresh-eyes finding).
         repo_discovery_results = None
         org_discovery_info = None
-        if args.discovery or args.smart_wordlist:
+        validation_skipped = analysis_result.get("validation_skipped")
+        if (args.discovery or args.smart_wordlist) and validation_skipped:
+            if not json_stdout:
+                print(f"⚠️  {validation_skipped} — discovery skipped")
+        elif args.discovery or args.smart_wordlist:
             # For repository discovery, we need exactly one target overall
             # (validate_args enforces this; keep the guard defensive).
             if not args.validate and custom_names:
@@ -747,7 +761,11 @@ async def run_analysis(args: Any) -> int:
                 sys.stdout.flush()  # Ensure output is displayed immediately
 
         # Write the JSON summary document
-        if args.json:
+        if doc_sink is not None:
+            # Batch mode (PLAN 8.3): the combined document is written by the
+            # batch runner after all keys are processed.
+            doc_sink.append(json_doc)
+        elif args.json:
             _write_json_output(args.json, json_doc)
             if args.verbose:
                 formatter.print_verbose(f"JSON summary written to: {args.json}")
@@ -934,6 +952,108 @@ def validate_args(args: Any) -> None:
         sys.exit(1)
 
 
+def _discover_key_files(directory: Path) -> List[Path]:
+    """
+    Enumerate candidate private-key files in a directory (PLAN 8.3).
+
+    Skips directories, dotfiles and ``*.pub`` public keys; everything else
+    is included — per-key error isolation handles non-key files gracefully.
+    """
+    return sorted(
+        p
+        for p in directory.iterdir()
+        if p.is_file() and not p.name.startswith(".") and not p.name.endswith(".pub")
+    )
+
+
+async def run_batch(args: Any) -> int:
+    """
+    Batch mode (PLAN 8.3): analyze every key file in ``args.input_file``
+    (a directory), one full analysis+validation run per key.
+
+    Per-key runs are sequential (each key's own provider validations still
+    run concurrently) so human-readable output stays readable; errors are
+    isolated per key. The combined ``--json`` document carries every
+    per-key result; ``--csv`` appends one row per key as usual.
+
+    Exit-code aggregation: the highest-severity per-key code wins
+    (4 > 3 > 2 > 1 > 0) — a batch is exit 0 only when every key is.
+    """
+    input_dir = Path(args.input_file)
+    if args.json == "-":
+        # Per-key human output would pollute stdout (fresh-eyes finding).
+        print(
+            "❌ Error: batch mode requires --json to write to a FILE "
+            "(stdout batches include per-key human output)",
+            file=sys.stderr,
+        )
+        return 1
+    key_files = _discover_key_files(input_dir)
+    if not key_files:
+        print(
+            f"❌ Error: no key files found in directory: {input_dir}", file=sys.stderr
+        )
+        return 1
+
+    results: List[Dict[str, Any]] = []
+    codes: List[int] = []
+    for key_file in key_files:
+        per_args = copy.copy(args)
+        per_args.input_file = str(key_file)
+        per_args.json = None  # combined document written below
+        sink: List[Dict[str, Any]] = []
+        try:
+            code = await run_analysis(per_args, doc_sink=sink)
+        except SystemExit as e:
+            # Per-key error isolation: print_error exits the process for
+            # single-key runs; in a batch it marks just this key failed.
+            code = e.code if isinstance(e.code, int) else 1
+            results.append(
+                {
+                    "file": key_file.name,
+                    "exit_code": code,
+                    "result": {"error": "analysis failed"},
+                }
+            )
+            codes.append(code)
+            continue
+        except Exception as e:
+            # Per-key error isolation: one bad file never aborts the batch.
+            code = 1
+            results.append(
+                {
+                    "file": key_file.name,
+                    "exit_code": 1,
+                    "result": {"error": str(e)},
+                }
+            )
+            codes.append(1)
+            continue
+        doc = sink[0] if sink else {}
+        results.append({"file": key_file.name, "exit_code": code, "result": doc})
+        codes.append(code)
+
+    counts: Dict[str, int] = {}
+    for code in codes:
+        counts[str(code)] = counts.get(str(code), 0) + 1
+
+    combined = {
+        "schema_version": 1,
+        "batch": True,
+        "keychecker_version": __version__,
+        "input": str(input_dir),
+        "summary": {"total": len(results), "exit_codes": counts},
+        "results": results,
+    }
+    if args.json:
+        _write_json_output(args.json, combined)
+
+    for severity in (4, 3, 2, 1):
+        if severity in codes:
+            return severity
+    return 0
+
+
 def main() -> int:
     """Main entry point."""
     parser = create_parser()
@@ -946,6 +1066,21 @@ def main() -> int:
 
     # Validate arguments
     validate_args(args)
+
+    # Batch mode (PLAN 8.3): a directory input runs every key file in it
+    if os.path.isdir(args.input_file):
+        if args.discovery or args.smart_wordlist:
+            print(
+                "❌ Error: batch (directory) mode does not support "
+                "--discovery/--smart-wordlist",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            return asyncio.run(run_batch(args))
+        except KeyboardInterrupt:
+            print("\n❌ Interrupted by user", file=sys.stderr)
+            return 1
 
     # Run the analysis
     try:
