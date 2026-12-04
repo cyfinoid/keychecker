@@ -155,11 +155,11 @@ discovers, or reports *why not* in JSON; `--json` output carries a
 
 ## Phase 6 — Discovery features
 
-**Status: PARTIALLY implemented 2026-12-03 — 6.1 rate limits ✅, 6.3 smart
-wordlists ✅, 6.7 bundled wordlist ✅ (361 tests; the new rate-limit tests
-caught 2 bugs in the fresh code: missing `import asyncio`, infinite
-no-header retry loop). Remaining: 6.2 public-repo filtering, 6.4 server
-auto-detect, 6.5/6.6 platform decisions, 6.8 SSH config support.**
+**Status: COMPLETE 2026-12-03 — 6.1 rate limits ✅, 6.2 public-repo
+filtering ✅, 6.3 smart wordlists ✅, 6.4 server auto-detect ✅, 6.5
+cloud decisions ✅ (GCSR End-of-Sale verified; CodeCommit unverifiable →
+documented recipe), 6.6 enterprise types ✅ (bitbucket/azuredevops),
+6.7 bundled wordlist ✅, 6.8 SSH config ✅. 383 tests, 80% coverage.**
 
 All four are existing roadmap items. Each ships with: flag + help text,
 README section, tests, JSON fields.

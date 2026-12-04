@@ -9,6 +9,82 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 6 (part 2): auto-detect, public filtering, SSH config, enterprise types, platform decisions
+
+**Summary:** PLAN 6.2, 6.4, 6.5, 6.6 and 6.8 implemented, completing
+Phase 6 (383 tests, 80% branch coverage).
+
+**Changes:**
+- 6.4 auto-detect: bare `--server HOST` parses as type `auto`; the CLI
+  probes one SSH connection per auto target via the generic parser and
+  classifies the banner (`detect_server_type` in server_validator:
+  gitlab → gitea → bitbucket → github → generic, order matters because
+  Gitea's greeting contains GitHub's "Hi " pattern). Detected type shows
+  in the display name, verbose output, and JSON keys. Unreachable hosts
+  → generic fallback. Behavior change: previously defaulted to generic.
+- 6.2 public-repo filtering: `ServerConfig.https_base` (set on the five
+  SaaS providers with known HTTPS layouts); base `_is_public_repo` runs
+  `git ls-remote` over HTTPS with credential prompts hard-disabled
+  (`GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=echo`) — exit 0 = public =
+  skipped into `results["public_repositories_skipped"]` unless
+  `--include-public`. Fail-open: no https_base or probe failure keeps
+  the finding. GitHub/GHE overrides thread the new param.
+- 6.8 SSH config: `ServerConfig.use_ssh_config` (opt-in
+  `--use-ssh-config`); when set, `-F /dev/null` is omitted from both
+  `_run_ssh_command` argv and `GIT_SSH_COMMAND` so `~/.ssh/config`
+  (aliases, ProxyJump/ProxyCommand, per-host users) applies. Host-key
+  posture unchanged. `add_custom_servers(use_ssh_config=...)`.
+- 6.6 enterprise: `BitbucketSelfHostedProvider` and
+  `AzureDevOpsSelfHostedProvider` subclasses (config-driven hosts,
+  explicit BaseGitProvider init like GHE); `CUSTOM_PROVIDER_TYPES`/`
+  cli.CUSTOM_SERVER_TYPES` gain `bitbucket`/`azuredevops`; ADO repo URL
+  made config-driven (v3 template vs the instance host) — the SaaS URL
+  is byte-identical to before.
+- 6.5 decisions (verified against official pages where reachable):
+  GCSR **End of Sale confirmed** (Google migration docs) → documented
+  rejection; AWS CodeCommit closure notice NOT verifiable via the FAQ/
+  welcome pages → documented as unverified + custom-server recipe in
+  README (generic type + IAM SSH key ID as login user).
+
+**Incident during 6.6:** an edit pasted `BitbucketSelfHostedProvider`
+into azuredevops.py and a follow-up span removal deleted ADO's
+`test_repository_access` — both caught immediately (abstract-method
+fallout → 29 collection/test failures) and repaired; ADO's restored
+method is config-driven (SaaS URL unchanged).
+
+**Commands:**
+- `pytest tests/ -q --cov=keychecker` → 383 passed, 80% (floor 74);
+  ruff/mypy clean; aidc-scan clean.
+- Endpoint verification: webfetch of GCSR migration docs (End of Sale
+  confirmed verbatim) and AWS CodeCommit welcome/FAQ/getting-started
+  (closure notice absent → unverified).
+
+**Verification:**
+- Fresh-eyes subagent review: **2 REAL findings, both fixed** — (1)
+  skipped-public repos double-counted `total_attempts` (my skip-branch
+  bump + the finally bump; reproduced 2 skipped → attempts 4); bump
+  removed and assertions added (username-target fail + org-target skip =
+  2 attempts, 1 failed, 1 skipped). (2) E501 lint failure in the
+  `GIT_SSH_COMMAND` conditional — reflowed. MINORs addressed:
+  display-name dedupe when an explicit spec and an auto-detected spec
+  resolve identically (prevented duplicate validation + duplicate
+  output line); `--use-ssh-config` docs corrected (aliases/ProxyJump/
+  IdentityFile — argv User/Port always override config, so per-host
+  User/Port never apply); human output now shows "Public repositories
+  skipped: N"; Gitee-style child-process leak noted as consistent with
+  the pre-existing pattern. Post-fix gates: 383 passed, ruff/mypy clean,
+  aidc-scan clean; review record refreshed per AGENTS.md.
+
+**Notes:**
+- Public probe is fail-open by design: probe errors keep the finding
+  rather than hide it.
+- Auto-detect costs one extra SSH connection per auto target
+  (documented in --server help).
+
+
+
+---
+
 ## 2026-12-03 — Phase 6 (part 1): rate-limit awareness, smart wordlists, bundled wordlist
 
 **Summary:** PLAN 6.1, 6.3 and 6.7 implemented and tested (361 tests, 79%

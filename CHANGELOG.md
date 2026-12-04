@@ -12,6 +12,30 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- Server-type auto-detection (PLAN 6.4): `--server HOST` without a TYPE
+  probes the SSH banner and classifies the parser (gitlab / gitea /
+  bitbucket / github; unreachable hosts fall back to generic). The
+  detected type is reflected in result keys and `--verbose` output.
+- Public-repository filtering (PLAN 6.2): repositories readable without
+  the key (anonymous HTTPS probe on GitHub, GitLab, Gitea, Codeberg,
+  Hugging Face) are skipped by default — `--include-public` keeps them.
+  `repository_discovery` JSON gains `public_repositories_skipped`.
+- SSH config support (PLAN 6.8): `--use-ssh-config` honors
+  `~/.ssh/config` (host aliases, ProxyJump/ProxyCommand, per-host users)
+  for custom `--server`/`--servers-file` targets; the host-key checking
+  posture is unchanged.
+- Enterprise targets (PLAN 6.6): `--server` TYPE now also accepts
+  `bitbucket` (Bitbucket Data Center) and `azuredevops` (Azure DevOps
+  Server) via new self-hosted provider subclasses.
+
+### Changed
+
+- A bare `--server HOST` (no `TYPE@`) now defaults to auto-detection
+  (previously `generic`). Google Cloud Source Repositories is verified
+  **End of Sale** (official migration docs) and AWS CodeCommit's closure
+  could not be verified — neither ships as a built-in provider; a
+  CodeCommit custom-server recipe is documented in the README (PLAN 6.5).
+
 - Rate-limit awareness for GitHub API org discovery (PLAN 6.1): a 403/429
   response with `Retry-After` or `X-RateLimit-Reset` triggers one bounded
   wait-and-retry (wait capped at 60s); persistent limiting is reported
