@@ -9,6 +9,85 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-03 — Phase 8: FIDO2/sk keys, PuTTY PPK analysis, batch mode
+
+**Summary:** PLAN Phase 8 executed — the last feature phase. FIDO2/sk
+hardware keys now analyze structurally and validate (previously they
+aborted the run as "unrecognized"), PuTTY PPK v2/v3 files analyze with
+explicit validation-skip notes, and directory input runs every key in
+one batch with a combined JSON report and severity-aggregated exit
+codes. 398 tests, 80% branch coverage.
+
+**Changes:**
+- `key_analyzer.py`: SSH wire-format readers (`_read_sshstr`), OpenSSH
+  container parser (`_parse_openssh_container`), sk public-blob parser
+  (`_parse_sk_public_blob`), structural `_analyze_sk_key` (type,
+  application, bits, fingerprints, `hardware_backed` flag in key+security)
+  and `_analyze_ppk_key` (header + public-lines parse, version from the
+  header NAME, `validation_skipped` + puttygen-conversion warning).
+  `analyze_key_file` hooks: PPK detection before the loader loop; sk
+  detection from the OpenSSH container's public blob — deliberately
+  structural (cryptography raises UnsupportedAlgorithm for sk private
+  keys and the generic `except` masked it; this way analysis never
+  depends on exception shapes).
+- `cli.py`: `run_analysis(args, doc_sink=...)` appends the per-key JSON
+  document in batch mode instead of writing `args.json`; `run_batch` —
+  per-key sequential runs (each key's provider validations still
+  concurrent) with error isolation that also traps `SystemExit` (the
+  single-key `print_error` path exits the process); combined JSON
+  (`schema_version` 1, `batch: true`, `summary.exit_codes`); exit-code
+  aggregation 4 > 3 > 2 > 1 > 0; `_discover_key_files` skips dotfiles and
+  `*.pub`; `--discovery`/`--smart-wordlist` rejected in batch mode.
+- Tests +15: synthetic sk containers (ed25519/ecdsa, encrypted flag,
+  fingerprint uniqueness, validation-not-blocked), synthetic PPK v2/v3
+  (parse, encryption flag, RSA mapping, garbage raises clean error),
+  batch e2e (aggregation, error isolation, .pub skipping, CSV rows,
+  empty dir, discovery rejection, schema_version).
+
+**Incident:** the analyzer methods were first pasted into
+`plugins/base.py` (wrong anchor — `_fetch_json` exists in both files);
+reverted immediately and re-anchored into `key_analyzer.py`.
+
+**Commands:**
+- `pytest tests/ -q --cov=keychecker` → 398 passed, 80% (floor 74);
+  ruff/mypy clean; aidc-scan clean.
+
+**Notes:**
+- sk structural parse is deliberate vs exception-shape reliance:
+  cryptography's `UnsupportedAlgorithm` for sk keys is documented, but
+  structural detection works on ANY cryptography version.
+- PPK validation is skipped rather than converted: in-memory PPK→OpenSSH
+  conversion requires per-algorithm crypto (RSA mpints, MAC verification)
+  — revisit if demand exists; the analysis path is fully functional.
+- Batch runs keys sequentially (each key's provider validations remain
+  concurrent) to keep human output readable; cross-key parallelism is a
+  possible follow-up flag.
+
+**Verification:**
+- Fresh-eyes subagent review — **1 REAL finding, fixed**: my sk
+  public-blob field order contradicted PROTOCOL.u2f/ssh-sk.c (real
+  blobs are keytype → material → application; application LAST). The
+  reviewer built a real-order blob, verified its fingerprint against
+  `ssh-keygen -lf`, and showed my parser misread application (raw key
+  bytes) and bits (32 = len of "ssh:" ×8). Parser + synthetic fixtures
+  corrected — the primary goal (fingerprints/public line/validation
+  unblocking) was correct throughout since it derives from the whole
+  blob. 4 MINORs addressed: (2) discovery gated on validation_skipped
+  (ssh can't read PPKs — org/repo discovery skipped with a note);
+  (3) `validation_skipped` now copied into the JSON document
+  (schema_version 1, additive); (4) batch + `--json -` rejected with a
+  clear error (per-key human output would pollute stdout); (5) security
+  sections normalized (sk gains `encrypted`; PPK gains
+  `deprecated: null` / `insecure: null` — algorithm strength
+  deliberately unassessed from headers alone). Post-fix gates: 399
+  passed, ruff/mypy clean, aidc-scan clean; review record refreshed
+  per AGENTS.md. Refuted checks (container truncation/nkeys/encrypted
+  ordering, PPK colon-comments, PPK fingerprint == ssh-keygen,
+  batch SystemExit/KeyboardInterrupt handling) documented in the
+  review output.
+
+---
+
 ## 2026-12-03 — Phase 7 CI & contributor tooling: 3-OS matrix, mypy on tests, pre-commit
 
 **Summary:** PLAN Phase 7 executed. CI test matrix expanded to

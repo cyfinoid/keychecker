@@ -236,6 +236,11 @@ matching toolchain version; 7.4 verified as already active.**
 
 ## Phase 8 — Key-format coverage & batch workflow
 
+**Status: implemented 2026-12-03 — commit hashes pending maintainer
+signature. FIDO2/sk structural analysis + validation unblocked; PPK
+v2/v3 analysis with explicit validation skip; batch/directory mode with
+combined JSON + exit aggregation. 398 tests, 80% coverage.**
+
 The three largest backlog promotions land here. Executes after Phase 6 —
 see the sequencing graph for why.
 
