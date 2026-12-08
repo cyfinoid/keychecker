@@ -92,6 +92,24 @@ KEYCHECKER_LIVE_TESTS=1 .venv/bin/pytest tests/test_live_smoke.py -m live -v   #
 
 ## Notes
 
+- **Review record** (`aidc-review-record` unavailable in this container —
+  outcome recorded here per the AGENTS.md review-gate intent): fresh-eyes
+  subagent review found 2 MUST-fix (CHANGELOG claimed Gitee over the HTTP
+  wire — false, Gitee is endpoint-pinned via capture-fake while its
+  transport helper `_fetch_json` carries the wire coverage;
+  DETAILED_CHANGELOG said 18 HTTP tests — actual 19) — both fixed.
+  MINORs taken: `sshd_skip_reason` now also checks `ssh`/`ssh-keygen`/
+  `git`; e2e fixtures `pytest.skip` (not ERROR) when sshd cannot start
+  (e.g. missing `/run/sshd` on rootless containers). NITs taken:
+  provider sessions closed via fixture teardown; `start()` guard
+  contract covered by a helper test. NITs declined with reason:
+  `User-Agent: KeyChecker/1.0.0` pin is faithful to a pre-existing
+  production constant (`github.py` hardcodes it — flagged for a future
+  change, not silently "fixed" here); env-gated seed test documented in
+  its own skip reason; adjacent stale coverage comment pre-existing.
+  All gates re-run after the fixes: ruff + mypy clean, 443 passed /
+  1 skipped / 3 deselected, coverage 81.85% ≥ 80, aidc-scan clean,
+  ci.yml YAML-valid.
 - sshd runs as the current user — no sudo anywhere in fixtures. Tier
   is deliberately linux-only; macOS gates sshd behind Remote Login,
   Windows OpenSSH server needs an admin service.

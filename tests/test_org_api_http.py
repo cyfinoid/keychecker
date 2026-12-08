@@ -76,10 +76,15 @@ async def github_api_server():
     server = TestServer(app)
     server.requests_log = log  # type: ignore[attr-defined]
     server.behavior = behavior  # type: ignore[attr-defined]
+    server.providers = []  # type: ignore[attr-defined]
     await server.start_server()
     try:
         yield server
     finally:
+        # Providers register themselves via _github_provider; close any
+        # aiohttp sessions they opened so tests leave no ResourceWarnings.
+        for provider in server.providers:  # type: ignore[attr-defined]
+            await provider.cleanup()
         await server.close()
 
 
@@ -124,6 +129,7 @@ def _github_provider(server: TestServer, token: Optional[str] = None) -> GitHubP
         timeout=5, concurrency=2, api_token=token, show_progress=False
     )
     provider.api_base_url = str(server.make_url("/")).rstrip("/")
+    server.providers.append(provider)  # type: ignore[attr-defined]
     return provider
 
 

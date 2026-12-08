@@ -48,10 +48,21 @@ if _skip_reason:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _start_or_skip(root, force_command_script) -> "LoopbackSSHD":
+    """Start LoopbackSSHD, skipping with sshd's own message when the
+    environment can't host it (e.g. missing privilege-separation dir on
+    exotic containers) — CONTRIBUTING promises a reasoned skip, not an
+    error, for machines without a usable sshd."""
+    try:
+        return LoopbackSSHD.start(root, force_command_script)
+    except RuntimeError as exc:
+        pytest.skip(f"loopback sshd could not start: {exc}")
+
+
 @pytest.fixture(scope="module")
 def banner_sshd(tmp_path_factory):
     """Loopback sshd serving a GitHub-style greeting (stderr + exit 1)."""
-    server = LoopbackSSHD.start(
+    server = _start_or_skip(
         tmp_path_factory.mktemp("e2e-banner"),
         banner_script("e2euser", exit_code=1),
     )
@@ -64,7 +75,7 @@ def git_sshd(tmp_path_factory):
     """Loopback sshd emulating a one-repository git server."""
     root = tmp_path_factory.mktemp("e2e-git")
     bare = seed_bare_repo(root / "served.git")
-    server = LoopbackSSHD.start(root, git_service_script(bare, "realrepo"))
+    server = _start_or_skip(root, git_service_script(bare, "realrepo"))
     yield server
     server.stop()
 

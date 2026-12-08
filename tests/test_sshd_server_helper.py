@@ -78,10 +78,38 @@ class TestSshdSkipReason:
         assert reason is not None
         assert "openssh-server" in reason
 
+    def test_missing_client_tool_skips_on_linux(self, monkeypatch):
+        # sshd alone is not enough: the tier also shells out to ssh,
+        # ssh-keygen and git — each absence must produce its own reason.
+        monkeypatch.setattr(sshd_server.sys, "platform", "linux")
+        monkeypatch.setattr(sshd_server, "find_sshd", lambda: "/usr/sbin/sshd")
+        monkeypatch.setattr(
+            sshd_server.shutil,
+            "which",
+            lambda name: None if name == "git" else "/usr/bin/" + name,
+        )
+        reason = sshd_skip_reason()
+        assert reason is not None
+        assert "'git'" in reason
+
     def test_ready_environment_returns_none(self, monkeypatch):
         monkeypatch.setattr(sshd_server.sys, "platform", "linux")
         monkeypatch.setattr(sshd_server, "find_sshd", lambda: "/usr/sbin/sshd")
+        monkeypatch.setattr(
+            sshd_server.shutil,
+            "which",
+            lambda name: "/usr/bin/" + name,
+        )
         assert sshd_skip_reason() is None
+
+
+class TestStartGuard:
+    def test_start_requires_sshd_binary(self, tmp_path, monkeypatch):
+        # start() documents that callers guard with sshd_skip_reason();
+        # a direct call without the binary must raise, not half-start.
+        monkeypatch.setattr(sshd_server, "find_sshd", lambda: None)
+        with pytest.raises(RuntimeError, match="sshd_skip_reason"):
+            sshd_server.LoopbackSSHD.start(tmp_path, "#!/bin/sh\n")
 
 
 class TestScriptTemplates:

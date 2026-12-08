@@ -18,9 +18,10 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   but exit 1" classification, `git ls-remote` repository discovery and
   full CLI subprocess runs — against a real sshd on 127.0.0.1 (linux,
   skips with a reason where sshd is absent); a real-HTTP tier
-  (`tests/test_org_api_http.py`) exercises GitHub/Gitea/Gitee org
+  (`tests/test_org_api_http.py`) exercises GitHub and Gitea-family org
   discovery over an in-process aiohttp server (wire headers, URL
-  construction, JSON parsing — previously only faked); and opt-in live
+  construction, JSON parsing — previously only faked) and pins Gitee's
+  v5 endpoint/auth scheme; and opt-in live
   smoke tests (`tests/test_live_smoke.py`, `-m live`, deselected by
   default) verify real github.com/gitlab.com banner classification,
   run in CI weekly and on manual dispatch.

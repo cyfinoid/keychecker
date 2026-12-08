@@ -38,13 +38,13 @@ breaking the hermetic default.
   attempt accounting, `ssh://` URL with `.git`), and the full CLI —
   both as a separate process (`python -m keychecker … --json -`,
   PYTHONPATH-pinned to the repo) and in-process via `cli.main()`.
-- `tests/test_sshd_server_helper.py` (13 tests): the gating logic
+- `tests/test_sshd_server_helper.py` (15 tests): the gating logic
   itself — injectable `find_sshd` hit/miss/fallback, non-executable
   fallback skip, linux-only platform gate, script-template shapes
   (greeting must be ONE shell line — an implicit-concatenation split
   would produce broken shell), git-service mapping, seeded-bare-repo
   ref (git-dependent, so env-gated and covered transitively by e2e).
-- `tests/test_org_api_http.py` (18 tests): providers point at an
+- `tests/test_org_api_http.py` (19 tests): providers point at an
   in-process `aiohttp.test_utils.TestServer` — real sockets, real
   HTTP. Covers GitHub org API success (login extraction + UA/Accept
   headers + URL shape on the wire), token scheme (`token X`), 404

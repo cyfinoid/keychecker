@@ -69,6 +69,12 @@ def sshd_skip_reason() -> Optional[str]:
         return f"loopback sshd e2e tier is linux-only (platform is {sys.platform})"
     if not find_sshd():
         return "no sshd binary found (install openssh-server to run the e2e tier)"
+    # The tier drives real `ssh`, `ssh-keygen` (fixture keygen) and `git`
+    # subprocesses; a box with sshd but without the client tools would
+    # ERROR mid-fixture instead of skipping with a reason.
+    for tool in ("ssh", "ssh-keygen", "git"):
+        if not shutil.which(tool):
+            return f"no {tool!r} binary found (required by the e2e tier)"
     return None
 
 
