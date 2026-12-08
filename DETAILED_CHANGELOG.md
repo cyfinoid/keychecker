@@ -9,6 +9,157 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-08 — End-to-end test tiers (loopback sshd, real HTTP, opt-in live)
+
+**Summary:** The suite (~300 tests) was 100% hermetic-by-fake: every
+external boundary (`asyncio.create_subprocess_exec`, HTTP) was
+monkeypatched, so the product's core path — spawning a real `ssh`
+client, the public-key handshake, GitHub's "success banner but exit 1",
+real `git ls-remote`, real HTTP headers/URL building — was never
+exercised. This session adds three tiers of increasing fidelity without
+breaking the hermetic default.
+
+**What/why/how:**
+- `tests/sshd_server.py`: `LoopbackSSHD` starts the real `sshd` binary
+  as the current user on 127.0.0.1 at an ephemeral port (no root, no
+  system config touched; `StrictModes no` for tmp-dir key perms).
+  `find_sshd()` checks PATH then `/usr/sbin` fallbacks (sshd is often
+  missing from non-root PATHs); the lookup is injectable so the
+  absence case tests cleanly (AGENTS.md rule). ForceCommand scripts
+  emulate two server species: a GitHub-style greeting (stderr + exit 1)
+  and a one-repo git server (`SSH_ORIGINAL_COMMAND` →
+  `git-upload-pack` against a seeded bare repo).
+- `tests/test_e2e_sshd.py` (11 tests, `e2e` marker, linux-gated via
+  `sshd_skip_reason()`): authorized-key success through the real
+  handshake (exit 1 + banner → authenticated=True, username extracted),
+  unauthorized key → denied, closed port → unreachable, `identify_user`,
+  `test_repository_access` granted/denied/missing-repo,
+  `discover_repositories` over real ssh (manual org fallback,
+  attempt accounting, `ssh://` URL with `.git`), and the full CLI —
+  both as a separate process (`python -m keychecker … --json -`,
+  PYTHONPATH-pinned to the repo) and in-process via `cli.main()`.
+- `tests/test_sshd_server_helper.py` (13 tests): the gating logic
+  itself — injectable `find_sshd` hit/miss/fallback, non-executable
+  fallback skip, linux-only platform gate, script-template shapes
+  (greeting must be ONE shell line — an implicit-concatenation split
+  would produce broken shell), git-service mapping, seeded-bare-repo
+  ref (git-dependent, so env-gated and covered transitively by e2e).
+- `tests/test_org_api_http.py` (18 tests): providers point at an
+  in-process `aiohttp.test_utils.TestServer` — real sockets, real
+  HTTP. Covers GitHub org API success (login extraction + UA/Accept
+  headers + URL shape on the wire), token scheme (`token X`), 404
+  without retry, 500 not flagged as rate-limit, one full retry loop
+  over a real transport (403 + Retry-After: 0 → 2 requests, honest
+  `rate_limited`), non-JSON 200 swallowed, heuristic fallback, full
+  `discover_organizations_only` JSON, `cleanup()` session close,
+  `_fetch_json` status/404/connection-refused paths, the Gitea-family
+  helper (`/api/v1/users/{u}/orgs`, `token X` auth, username/login
+  extraction, non-list → []), no-token gates for gitea/codeberg/gitee
+  (API never called), and Gitee's v5 endpoint + Bearer scheme.
+  aiohttp 3.14 notes: `TestServer.start()` is now `start_server()`;
+  behavior lives in a plain holder dict because mutating Application
+  state after start is deprecated.
+- `tests/test_live_smoke.py` (3 tests, `live` marker): two gate layers
+  — deselected by default via `addopts = ["-m", "not live"]` in
+  pyproject, then `KEYCHECKER_LIVE_TESTS=1` + TCP reachability
+  prechecks so a forced `-m live` run on an air-gapped machine skips.
+  Asserts unauthorized-key classification against real github.com and
+  gitlab.com (reachable=True, denied, banner carries "permission
+  denied"); an optional positive path runs when
+  `KEYCHECKER_LIVE_SSH_KEY` points at an authorized key.
+- `pyproject.toml`: markers registered, `addopts` deselects `live`,
+  coverage ratchet 74 → 80 (measured ~81.57% on a simulated
+  e2e-skipped leg, ~81.85% on linux).
+- `.github/workflows/ci.yml`: Linux leg installs/verifies sshd (the
+  e2e tier must not silently skip in CI) + `/run/sshd`; new
+  `live-smoke` job (weekly cron and `workflow_dispatch` only, never
+  push/PR) runs `KEYCHECKER_LIVE_TESTS=1 pytest -m live`.
+- CONTRIBUTING.md: test conventions rewritten around the four tiers
+  (unit/faked → real-HTTP → loopback-sshd e2e → live) with a table of
+  what runs where and how.
+
+**Commands:**
+- `sudo apt-get install -y openssh-server` (container lacked sshd;
+  /usr/sbin/sshd 386.9K, OpenSSH_10.2p1, privsep user present).
+- Manual sshd rehearsal before writing fixtures: host/user keygen →
+  non-root sshd_config (Port 2299, ForceCommand banner.sh) → real
+  `ssh -i userkey …` gave `Hi e2euser! … EXIT=1`; wrong key gave
+  `Permission denied (publickey)` EXIT=255; ForceCommand
+  `git-upload-pack` emulation served `git ls-remote` refs EXIT=0.
+- `.venv/bin/pytest tests/test_e2e_sshd.py -v` → 11 passed in 2.6s.
+- `KEYCHECKER_LIVE_TESTS=1 .venv/bin/pytest tests/test_live_smoke.py
+  -m live -v` → 2 passed (github.com + gitlab.com), 1 skipped
+  (authorized-key test needs KEYCHECKER_LIVE_SSH_KEY), in 2.2s.
+- `.venv/bin/pytest -v tests/ --cov=keychecker
+  --cov-report=term-missing` → 441 passed, 1 skipped, 3 deselected,
+  coverage 81.85% ≥ 80 floor.
+- `-m "not e2e"` variant → 81.57% (worst-case leg baseline for the
+  ratchet). ruff format/check + mypy keychecker/ tests/ → clean.
+
+**Verification:** all tiers green locally (see commands); live tier
+verified against the real providers from this machine; gating verified
+(deselected by default, skipped when forced without env, skipped with
+reason when sshd absent — covered by helper tests).
+
+**Notes:** sshd runs as the current user — no sudo in fixtures; the
+tier stays linux-only (macOS gates sshd behind Remote Login, Windows
+needs an admin service) and CI's ubuntu leg carries it. The ephemeral
+port bind(0)-then-close trick has a tiny race, documented and
+acceptable for tests. Gitee's endpoint is pinned per the lookup-table
+rule with the source URL noted in the provider docstring (its live
+probe historically returned 404 for guessed usernames).
+
+---
+
+## 2026-12-08 — Readme updated with v1.8.0 release details
+
+**Summary:** The v1.8.0 release commit (`cced356`) bumped pyproject,
+`__init__`, and both changelogs but never updated `Readme.md` — it carries
+no version marker at all, still describes the eight-phase PLAN as landing
+"under one upcoming version upgrade", and uses `1.0.2` in its version
+examples. This session brings the README in line with the released 1.8.0.
+
+**What/why/how:**
+- New **"📦 Latest Release: v1.8.0 (2026-12-04)"** section right after the
+  intro blockquote: current version + release date, Python 3.10+
+  requirement (3.10–3.13 per the CI matrix), a link to `CHANGELOG.md`,
+  and a What's New digest distilled from the `[1.8.0]` changelog section
+  (batch mode, FIDO2/sk + PPK formats, custom-server upgrades,
+  discovery features, honest org discovery, CI expansion). Feature
+  claims were cross-checked against `keychecker/cli.py`,
+  `keychecker/plugins/registry.py` (19 providers confirmed) and
+  `PLAN.md` ("ALL PHASES IMPLEMENTED") rather than written from memory.
+- **Roadmap** rewritten: the eight-phase plan "shipped in full as
+  v1.8.0"; the former "planned" bullet (auto-discovery, public-repo
+  filtering, smart wordlists, rate-limit awareness, enterprise
+  platforms) flipped to ✅ shipped in v1.8.0, matching PLAN.md's status.
+  "Cloud" was dropped from that bullet's label: per CHANGELOG `[1.8.0]`
+  (PLAN 6.5) no cloud forge ships built-in — GSR is End-of-Sale and
+  CodeCommit is documented as a custom `--server` recipe.
+- **Version examples** updated: `./scripts/version.sh 1.0.2` →
+  `1.8.1` (next release after 1.8.0) and the TestPyPI rc example →
+  `1.8.1-rc1`.
+- **Installation** gains a "Requirements: Python 3.10+" note
+  (`requires-python = ">=3.10"` in pyproject.toml; classifiers list
+  3.10–3.13).
+
+**Commands:**
+- `git log --oneline` / `git show --stat cced356` — confirmed the
+  release commit did not touch `Readme.md`.
+- `grep -n version Readme.md` — located stale `1.0.2` references.
+- Cross-checks: `pyproject.toml` (version 1.8.0, requires-python),
+  `keychecker/__init__.py` (`__version__ = "1.8.0"`), `cli.py` argparse
+  help, `plugins/registry.py` provider list, `PLAN.md` status header.
+
+**Verification:** docs-only change — no tests apply; markdown renders
+checked by eye; all factual claims sourced from repo files.
+
+**Notes:** No code, dependency, or security-surface changes; existing
+option/exit-code documentation in the README was already accurate for
+1.8.0 and was left untouched.
+
+---
+
 ## 2026-12-03 — Release prep: 1.8.0
 
 **Summary:** Version bumped 1.7.0 → 1.8.0 via `scripts/version.sh`

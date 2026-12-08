@@ -12,7 +12,34 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- End-to-end test tiers closing the biggest coverage gap: a loopback
+  sshd tier (`tests/test_e2e_sshd.py`) drives real `ssh`/`git`
+  subprocesses — the public-key handshake, GitHub-style "success banner
+  but exit 1" classification, `git ls-remote` repository discovery and
+  full CLI subprocess runs — against a real sshd on 127.0.0.1 (linux,
+  skips with a reason where sshd is absent); a real-HTTP tier
+  (`tests/test_org_api_http.py`) exercises GitHub/Gitea/Gitee org
+  discovery over an in-process aiohttp server (wire headers, URL
+  construction, JSON parsing — previously only faked); and opt-in live
+  smoke tests (`tests/test_live_smoke.py`, `-m live`, deselected by
+  default) verify real github.com/gitlab.com banner classification,
+  run in CI weekly and on manual dispatch.
+
 ### Changed
+
+- Coverage ratchet raised 74% → 80% (measured baseline ~81.6% worst-case
+  leg, ~81.9% on linux) and pytest `markers` registered with `live`
+  deselected via `addopts`; CI installs sshd on the Linux leg so the
+  e2e tier cannot silently skip; CONTRIBUTING.md documents the four
+  test tiers and how to run each.
+
+- `Readme.md` updated with v1.8.0 release details: a new "Latest Release:
+  v1.8.0" section (version + date, Python requirement, What's New
+  highlights, changelog link) near the top; the Roadmap now states the
+  eight-phase PLAN shipped as v1.8.0 (previously described as "upcoming")
+  with the Phases 4–6 bullet flipped to ✅; stale `1.0.2` version examples
+  moved into the 1.8.x lineage; Installation gains a Python 3.10+
+  requirement note.
 
 ### Deprecated
 

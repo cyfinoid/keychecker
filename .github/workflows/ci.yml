@@ -9,6 +9,9 @@ on:
   # distinct from the osv-scanner (Thu 02:23) and scorecard crons.
   schedule:
     - cron: '17 3 * * 1'
+  # Manual trigger — also runs the opt-in live-smoke job against real
+  # providers (see the live-smoke job below).
+  workflow_dispatch:
 
 # Security: No default permissions - each job specifies its own
 permissions: {}
@@ -43,7 +46,19 @@ jobs:
     
     - name: Install dependencies
       run: uv sync
-    
+
+    - name: Install sshd (Linux e2e tier)
+      # tests/test_e2e_sshd.py drives a real loopback sshd; it skips with
+      # a reason on macOS/Windows, but the Linux leg must not silently
+      # skip — so verify the binary is actually present.
+      if: runner.os == 'Linux'
+      run: |
+        if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
+          sudo apt-get update && sudo apt-get install -y openssh-server
+        fi
+        test -x "$(command -v sshd || echo /usr/sbin/sshd)"
+        sudo mkdir -p /run/sshd
+
     - name: Run tests
       run: uv run pytest -v --cov=keychecker --cov-report=term-missing
     
@@ -153,3 +168,33 @@ jobs:
         name: dist-${{ github.sha }}
         path: dist/
         retention-days: 7
+
+  live-smoke:
+    # Opt-in live smoke tests (tests/test_live_smoke.py, `-m live`) against
+    # real github.com/gitlab.com: guards against real-world banner drift
+    # the hermetic suite cannot see. Never on push/PR — weekly cron and
+    # manual workflow_dispatch only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      with:
+        version: "0.13.4"
+        enable-cache: true
+
+    - name: Set up Python
+      run: uv python install 3.13
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: Run live smoke tests
+      env:
+        KEYCHECKER_LIVE_TESTS: "1"
+      run: uv run pytest -m live -v

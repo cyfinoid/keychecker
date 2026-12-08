@@ -7,6 +7,35 @@ _A fast CLI tool to fingerprint SSH private keys and identify which Git hosting 
 
 ---
 
+## 📦 Latest Release: v1.8.0 (2026-12-04)
+
+**Current version:** `1.8.0` — requires Python 3.10+ (tested on 3.10–3.13). Full history: [CHANGELOG.md](CHANGELOG.md).
+
+What's new in v1.8.0:
+
+- 🗂 **Batch mode** — point at a directory: every key file analyzed and
+  validated in one run, with a combined `--json` report (`"batch": true`,
+  per-key `results` array, exit-code summary) and one CSV row per key
+- 🔐 **New key formats** — FIDO2/hardware-backed (`sk-`) keys analyzed
+  structurally (no token required) and PuTTY PPK v2/v3 files analyzed
+  with an explicit validation-skip note
+- 🌍 **Custom-server upgrades** — banner-based server-type auto-detection
+  for bare `--server HOST`, Bitbucket Data Center and Azure DevOps Server
+  types, and `--use-ssh-config` (host aliases, ProxyJump/ProxyCommand)
+- 🔎 **Smarter repository discovery** — public-repository filtering
+  (opt back in with `--include-public`), `--smart-wordlist` candidate
+  generation, a bundled default wordlist, and GitHub rate-limit
+  wait-and-retry with honest JSON reporting
+- 🏢 **Honest organization discovery** — every provider reports its
+  capability in `--json`; token-gated APIs for Gitea.com, Codeberg and
+  Gitee (`--gitea-token` / `--codeberg-token` / `--gitee-token`)
+- 🤖 **Engineering** — 3-OS (Linux/macOS/Windows) × Python 3.10–3.13 CI
+  matrix with weekly scheduled runs, pre-commit hooks (ruff), mypy over
+  tests, and branch coverage measured at 80% (enforced via a
+  `fail_under` ratchet)
+
+---
+
 ## ✨ Features
 
 ### 🔍 Key Intelligence
@@ -50,6 +79,8 @@ _A fast CLI tool to fingerprint SSH private keys and identify which Git hosting 
 ## 🚀 Quick Start
 
 ### Installation
+
+> **Requirements:** Python 3.10+ (3.10–3.13 tested in CI).
 
 ```bash
 # Using pipx (recommended for end users)
@@ -518,8 +549,8 @@ The project includes shell scripts to automate common tasks:
 # Build package for distribution
 ./scripts/build.sh
 
-# Update version number
-./scripts/version.sh 1.0.2
+# Update version number (e.g. the next release after 1.8.0)
+./scripts/version.sh 1.8.1
 ```
 
 ## Release Workflow
@@ -528,7 +559,7 @@ The project includes shell scripts to automate common tasks:
 # Test publication workflow (recommended)
 # 1. Use GitHub Actions to publish to TestPyPI:
 #    - Go to Actions tab → "Publish to PyPI" → "Run workflow"
-#    - Enter a test version (e.g., 1.0.2-rc1)
+#    - Enter a test version (e.g., 1.8.1-rc1)
 #    - This will test installation with pip, pipx, and uv (with --pre flag for pre-releases)
 # 2. Create a GitHub release to publish to PyPI:
 #    - Version consistency is automatically verified
@@ -567,20 +598,26 @@ unreachable or discovery finds nothing.
 
 ## 🗺️ Roadmap
 
-Active development is tracked in [PLAN.md](PLAN.md) — an eight-phase plan
-covering correctness fixes, provider tests, an architecture refactor,
-organization discovery, discovery features, and key-format coverage
-(FIDO2/sk keys, PuTTY PPK), all landing under one upcoming version upgrade.
+The eight-phase improvement plan tracked in [PLAN.md](PLAN.md) —
+correctness fixes, provider tests, an architecture refactor, organization
+discovery, discovery features, and key-format coverage (FIDO2/sk keys,
+PuTTY PPK) — **shipped in full as v1.8.0** (2026-12-04); PLAN.md now
+serves as the implementation record.
 
 Status of the former roadmap list:
 
 - ✅ **Self-hosted environments / arbitrary hosts** — shipped in v1.7.0
   (`--server` / `--servers-file` / `--ssh-user`)
-- ✅ **Azure DevOps** — supported provider
+- ✅ **Azure DevOps** — supported provider (self-hosted Azure DevOps
+  Server targets since v1.8.0: `--server azuredevops@HOST`)
 - ✅ **OIDC publication** — trusted publishing shipped in v1.7.0
-- ▶️ **Host auto-discovery, public-repository filtering, intelligent
-  wordlists, rate-limit awareness, cloud/enterprise platforms** — planned,
-  see [PLAN.md](PLAN.md) (Phases 4–6)
+- ✅ **Host auto-discovery, public-repository filtering, intelligent
+  wordlists, rate-limit awareness, enterprise platforms** — shipped in
+  v1.8.0 (banner auto-detection, `--include-public`, `--smart-wordlist`,
+  GitHub rate-limit retry, Bitbucket Data Center / Azure DevOps Server
+  types; cloud forges: no built-in provider — Google Cloud Source
+  Repositories is End-of-Sale, AWS CodeCommit documented as a custom
+  `--server` recipe)
 
 ---
 

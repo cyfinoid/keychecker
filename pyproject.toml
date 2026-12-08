@@ -86,6 +86,14 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+# Live provider smoke tests (tests/test_live_smoke.py) are opt-in:
+# deselected here, run explicitly with `pytest -m live` (see CONTRIBUTING.md).
+# CLI-passed -m overrides this, so `-m live` still works.
+addopts = ["-m", "not live"]
+markers = [
+    "e2e: end-to-end tests driving real subprocesses (loopback sshd, real ssh/git clients) — localhost-only, linux-gated",
+    "live: opt-in smoke tests against real hosting providers; needs KEYCHECKER_LIVE_TESTS=1 and network (never selected by default)",
+]
 
 # uv-specific configurations
 [tool.uv]
@@ -118,4 +126,7 @@ skip_covered = false
 # provider-test safety net. Floor sits under the measured baseline to
 # tolerate cross-version variance across the 3.10–3.13 CI matrix.
 # Raise over time; never lower.
-fail_under = 74
+# 2026-12-08: 74 → 80 after the new test tiers (loopback-sshd e2e +
+# real-HTTP org discovery) lifted the measured baseline to ~81.6% on the
+# worst-case leg (e2e tier skipped) and ~81.9% with it (linux).
+fail_under = 80

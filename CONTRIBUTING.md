@@ -33,9 +33,23 @@ uv run pytest -v tests/
 
 ### Test conventions
 
-- **Hermetic**: tests must never touch the network. Provider interactions
-  are faked (see `tests/test_custom_server.py` for the argv/env-capture
-  pattern and `tests/test_providers.py` for per-provider fakes).
+- **Hermetic**: the default suite must never touch the external network.
+  Provider interactions are faked (see `tests/test_custom_server.py` for
+  the argv/env-capture pattern and `tests/test_providers.py` for
+  per-provider fakes).
+- **Test tiers**, in increasing fidelity:
+
+  | Tier | Files | Runs when |
+  |---|---|---|
+  | Unit / faked pipeline | `tests/test_*.py` (default) | every `pytest` run, all CI legs |
+  | HTTP transport | `tests/test_org_api_http.py` — real aiohttp server on 127.0.0.1 | every `pytest` run, all CI legs |
+  | Loopback sshd e2e | `tests/test_e2e_sshd.py` (`e2e` marker) — real sshd + real `ssh`/`git` subprocesses on 127.0.0.1 | every run where `sshd` exists (linux; installed for the CI ubuntu leg, skips with a reason elsewhere) |
+  | Live provider smoke | `tests/test_live_smoke.py` (`live` marker) — real github.com/gitlab.com | opt-in only: `KEYCHECKER_LIVE_TESTS=1 uv run pytest -m live` (CI: weekly cron / manual dispatch) |
+
+  End-to-end behavior that fakes cannot prove — the real ssh handshake,
+  GitHub-style "success banner but exit 1", real `git ls-remote`
+  transport, HTTP wire headers — belongs in the tiers above, not in
+  another fake.
 - **Self-contained fixtures**: private-key fixtures are generated in-test
   (`tests/conftest.py`); there is no `test_keys/` directory and tests must
   not depend on untracked files.
