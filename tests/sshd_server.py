@@ -44,21 +44,32 @@ _SSHD_FALLBACK_PATHS: List[str] = [
 ]
 
 
+def _is_executable(path: str) -> bool:
+    return os.access(path, os.X_OK)
+
+
 def find_sshd(
     lookup: Optional[Callable[[str], Optional[str]]] = None,
+    is_executable: Optional[Callable[[str], bool]] = None,
 ) -> Optional[str]:
     """Return the path to an sshd binary, or ``None`` when absent.
 
     ``lookup`` defaults to ``shutil.which`` and is injectable so tests
     can simulate both presence and absence without depending on the
-    host's installed tools.
+    host's installed tools. ``is_executable`` defaults to
+    ``os.access(path, os.X_OK)`` and guards the fallback paths against
+    non-executable look-alikes; it is injectable because Windows has no
+    POSIX exec bits (``os.access`` reports every existing file as
+    executable there), so the skip behaviour cannot be exercised via
+    ``chmod`` on Windows.
     """
     lookup = lookup or shutil.which
+    is_executable = is_executable or _is_executable
     found = lookup("sshd")
     if found:
         return found
     for candidate in _SSHD_FALLBACK_PATHS:
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        if os.path.isfile(candidate) and is_executable(candidate):
             return candidate
     return None
 

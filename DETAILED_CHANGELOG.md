@@ -9,6 +9,59 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 (round 4) — Windows CI: find_sshd exec-bit test cannot pass on win32
+
+**Summary:** The Windows leg of the CI matrix failed:
+`tests/test_sshd_server_helper.py::TestFindSshd::test_fallback_skips_non_executable_files`
+created a `chmod(S_IRUSR)` file and expected `find_sshd` to skip it, but
+on Windows `os.access(path, os.X_OK)` reports every existing file as
+executable (NTFS has no POSIX exec bits), so `find_sshd` returned the
+file instead of `None`.
+
+**What/why/how:**
+- `find_sshd` (tests/sshd_server.py) already had an injectable `lookup`
+  seam (AGENTS.md hermeticity rule: tool lookups injectable so
+  absence/skip cases test cleanly); the executability check is the same
+  kind of host-dependent seam, so it got the same treatment:
+  `find_sshd(lookup=..., is_executable=...)` with
+  `is_executable` defaulting to `os.access(path, os.X_OK)` via a new
+  `_is_executable` helper.
+- `test_fallback_skips_non_executable_files` is now
+  `skipif(sys.platform == "win32")` with a reason explaining the POSIX
+  exec-bit semantics — the chmod-based behaviour genuinely does not
+  exist on Windows.
+- Two new cross-platform tests cover the skip logic without depending
+  on exec bits: `test_fallback_skips_paths_failing_injected_check`
+  (existing candidate + injected check returning False → `None`) and
+  `test_injected_check_overrides_default_executability` (chmod-0o644
+  candidate + injected check returning True → candidate returned,
+  proving the seam replaces `os.access`; on POSIX the default would
+  reject this file).
+- `test_sbin_fallback_covers_paths_missing_from_path` still exercises
+  the real default `_is_executable` on every platform, so the default
+  wiring has coverage on Windows too.
+
+**Commands:**
+- `.venv/bin/pytest tests/test_sshd_server_helper.py -q` — 16 passed,
+  1 skipped (linux; the win32 skip does not trigger here).
+- `.venv/bin/pytest tests/ -q` — 445 passed, 1 skipped (+2 tests vs.
+  before).
+- `.venv/bin/ruff check` + `ruff format` + `.venv/bin/mypy` — clean
+  (mypy covers tests/ per PLAN 7.3).
+- `aidc-scan` — semgrep/gitleaks/bandit clean.
+
+**Verification:** Windows leg expectation: 15 passed, 2 skipped for
+this file (the win32 skip triggers), job green; coverage gate (80%)
+unchanged — `test_sbin_fallback...` still executes `_is_executable` on
+Windows.
+
+**Notes:** Alternative considered — asserting Windows-specific
+executable-extension semantics in `find_sshd` — rejected as scope
+creep: the fallback paths are POSIX paths and the e2e tier skips where
+sshd is absent; the helper's job is POSIX binary discovery.
+
+---
+
 ## 2026-12-09 (round 3) — CI: Bandit action failing on ubuntu-26.04 runners
 
 **Summary:** The `security` job in `ci.yml` failed at

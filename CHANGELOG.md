@@ -48,6 +48,12 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Fixed
 
+- CI: the Windows leg failed because `find_sshd`'s fallback filter
+  relies on POSIX exec bits, which `os.access(X_OK)` cannot express on
+  Windows (every existing file reports as executable) — the
+  non-executable-skip test now runs POSIX-only, and the executability
+  check is injectable with two cross-platform tests covering the skip
+  logic itself.
 - CI: the Bandit security-scan job failed on ubuntu-26.04 runners
   because the pinned `PyCQA/bandit-action` v1.0.1 hardcodes setup-python
   3.9, which those runners no longer provide. Re-pinned to upstream main

@@ -11,6 +11,7 @@ not silently untested (AGENTS.md hermeticity rule).
 
 import os
 import stat
+import sys
 
 import pytest
 
@@ -41,12 +42,52 @@ class TestFindSshd:
         monkeypatch.setattr(sshd_server, "_SSHD_FALLBACK_PATHS", [str(candidate)])
         assert find_sshd(lookup=lambda name: None) == str(candidate)
 
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason=(
+            "Windows has no POSIX exec bits: os.access(X_OK) reports every "
+            "existing file as executable, so chmod-based skipping cannot be "
+            "exercised there (the injected-check tests below cover the skip "
+            "logic on every platform)"
+        ),
+    )
     def test_fallback_skips_non_executable_files(self, monkeypatch, tmp_path):
         candidate = tmp_path / "sshd"
         candidate.write_text("data")
         candidate.chmod(stat.S_IRUSR)  # readable, not executable
         monkeypatch.setattr(sshd_server, "_SSHD_FALLBACK_PATHS", [str(candidate)])
         assert find_sshd(lookup=lambda name: None) is None
+
+    def test_fallback_skips_paths_failing_injected_check(self, monkeypatch, tmp_path):
+        # The skip logic itself must hold on every platform: an existing
+        # fallback candidate that fails the (injectable) executability
+        # check is skipped.
+        candidate = tmp_path / "sshd"
+        candidate.write_text("data")
+        monkeypatch.setattr(sshd_server, "_SSHD_FALLBACK_PATHS", [str(candidate)])
+        assert (
+            find_sshd(
+                lookup=lambda name: None,
+                is_executable=lambda path: False,
+            )
+            is None
+        )
+
+    def test_injected_check_overrides_default_executability(
+        self, monkeypatch, tmp_path
+    ):
+        # The injected check fully replaces os.access: a chmod-0o644 file
+        # is returned when the injected check says it is executable. On
+        # POSIX the default check would reject this file, proving the
+        # seam is consulted; runs on Windows too.
+        candidate = tmp_path / "sshd"
+        candidate.write_text("data")
+        candidate.chmod(stat.S_IRUSR)  # not executable by POSIX bits
+        monkeypatch.setattr(sshd_server, "_SSHD_FALLBACK_PATHS", [str(candidate)])
+        assert find_sshd(
+            lookup=lambda name: None,
+            is_executable=lambda path: True,
+        ) == str(candidate)
 
     def test_default_lookup_used_when_not_injected(self, monkeypatch):
         # Prove the production path uses shutil.which against the real
