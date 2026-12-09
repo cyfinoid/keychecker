@@ -28,6 +28,14 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Changed
 
+- Minimum supported Python raised 3.10 → 3.11 (CI matrix, classifiers,
+  ruff/mypy targets, docs). This removes the only vulnerable dependency
+  resolution: filelock 4.1.0 (CVE-2026-144395 / GHSA-22wc-j8c9-7gxg,
+  fixed in 4.3.0) was the newest version installable on Python 3.10;
+  on 3.11+ the lock resolves to the patched filelock 4.4.1. filelock
+  is a dev-only transitive dependency (pre-commit/virtualenv) and was
+  never shipped to runtime users.
+
 - Coverage ratchet raised 74% → 80% (measured baseline ~81.6% worst-case
   leg, ~81.9% on linux) and pytest `markers` registered with `live`
   deselected via `addopts`; CI installs sshd on the Linux leg so the
@@ -47,6 +55,15 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 ### Removed
 
 ### Fixed
+
+- The `CryptographyDeprecationWarning` from cryptography's own DSA
+  deprecation no longer leaks to stderr when analyzing a DSA private
+  key (`key_analyzer.py:_get_key_info`). DSA keys are still detected
+  and reported as deprecated SSH algorithms.
+- Replaced the inline `"passphrase": True` literal in
+  `_analyze_encrypted_key` with a named flag so secret-scanning rules
+  stop flagging the boolean output field as a hardcoded credential
+  (GitHub code scanning alert, false positive).
 
 - CI: the TestPyPI pre-release verification failed with "pipx: 1.6.0" —
   pipx >=1.19 resolves through uv, where pip's `--pre` in `--pip-args` is

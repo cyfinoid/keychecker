@@ -10,17 +10,15 @@ authors = [
 ]
 description = "A fast CLI to fingerprint SSH private keys and identify which Git hosting accounts they unlock"
 readme = "Readme.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 classifiers = [
     "Development Status :: 4 - Beta",
-    "Intended Audience :: Developers", 
+    "Intended Audience :: Developers",
     "Intended Audience :: System Administrators",
-
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -57,7 +55,7 @@ keychecker = ["data/*.txt"]
 # removed) and the repo's 88-char black line length.
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 exclude = [".git", "__pycache__", "build", "dist", "*.egg-info", ".venv", "venv"]
 
 [tool.ruff.lint]
@@ -67,7 +65,7 @@ exclude = [".git", "__pycache__", "build", "dist", "*.egg-info", ".venv", "venv"
 select = ["E", "F", "W"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -124,7 +122,7 @@ show_missing = true
 skip_covered = false
 # Ratchet: 49% at tooling introduction (2026-12-03) → 75% after the Phase 3
 # provider-test safety net. Floor sits under the measured baseline to
-# tolerate cross-version variance across the 3.10–3.13 CI matrix.
+# tolerate cross-version variance across the 3.11–3.13 CI matrix.
 # Raise over time; never lower.
 # 2026-12-08: 74 → 80 after the new test tiers (loopback-sshd e2e +
 # real-HTTP org discovery) lifted the measured baseline to ~81.6% on the

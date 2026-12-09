@@ -177,7 +177,7 @@ export PYPI_API_TOKEN=your_token_here
 
 ### Required Tools
 
-- Python 3.10+
+- Python 3.11+
 - uv (install with: `./scripts/install.sh`)
   - Version: 0.13.4 (pinned with cryptographic hashes in `requirements-uv.txt`)
 
@@ -316,7 +316,7 @@ To set up the development environment:
    chmod +x scripts/*.sh
    ```
 
-2. **Python Not Found**: Ensure Python 3.10+ is installed and in PATH
+2. **Python Not Found**: Ensure Python 3.11+ is installed and in PATH
 
 3. **uv Not Found**: Install uv first
    ```bash
