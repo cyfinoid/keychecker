@@ -10,6 +10,7 @@ not silently untested (AGENTS.md hermeticity rule).
 """
 
 import os
+import posixpath
 import stat
 import sys
 
@@ -100,8 +101,11 @@ class TestFindSshd:
         assert seen == {"sshd": "/x/sshd"}
 
     def test_builtin_fallback_paths_are_absolute_sbin_locations(self):
+        # POSIX constants by design: os.path is ntpath on Windows, and
+        # Python 3.13+ ntpath.isabs() no longer reports drive-less
+        # /paths as absolute — assert POSIX-absolute semantics instead.
         for path in _SSHD_FALLBACK_PATHS:
-            assert os.path.isabs(path)
+            assert posixpath.isabs(path)
             assert path.endswith("/sshd")
 
 

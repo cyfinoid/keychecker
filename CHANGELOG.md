@@ -54,6 +54,19 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
   non-executable-skip test now runs POSIX-only, and the executability
   check is injectable with two cross-platform tests covering the skip
   logic itself.
+- Security: `pip-audit` found 42 known vulnerabilities in the locked dev
+  environment (certifi 2026.6.17, filelock 3.32.0, msgpack 1.2.1). The
+  lockfile was upgraded (certifi → 2026.11.20, msgpack → 1.2.4, filelock
+  → 4.4.1 on Python ≥3.11); `pip-audit --local` is clean again. On
+  Python 3.10 the lock keeps filelock 4.1.0 — every patched release
+  (≥4.2.1) requires Python ≥3.11 — which is dev-tooling-only
+  (virtualenv/python-discovery/cachecontrol), never shipped to users.
+- CI: a second Windows failure —
+  `test_builtin_fallback_paths_are_absolute_sbin_locations` asserted
+  POSIX paths with `os.path.isabs`, which is `ntpath` on Windows and no
+  longer reports drive-less `/paths` as absolute (Python 3.13 behavior
+  change); the test now asserts with `posixpath.isabs` since the
+  fallback constants are POSIX by design.
 - CI: the Bandit security-scan job failed on ubuntu-26.04 runners
   because the pinned `PyCQA/bandit-action` v1.0.1 hardcodes setup-python
   3.9, which those runners no longer provide. Re-pinned to upstream main

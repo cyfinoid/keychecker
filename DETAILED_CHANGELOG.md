@@ -9,6 +9,70 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 (round 5) — pip-audit red: 42 vulns in the dev lock; + second Windows test fix
+
+**Summary:** Two more CI reds. (1) The `security` job's
+`uv run pip-audit --local --desc` failed with "Found 42 known
+vulnerabilities in 3 packages" — certifi 2026.6.17 (PYSEC-2026-4320),
+filelock 3.32.0 (a large advisory batch: GHSA-v4x8-3wr5-3wq8 and
+followers, patched in 4.2.1 / 4.2.12 / 4.3.0), msgpack 1.2.1
+(CVE-2026-114613, fixed in 1.2.3). (2) The Windows test leg failed
+again: `TestFindSshd::test_builtin_fallback_paths_are_absolute_sbin_locations`
+— `assert os.path.isabs('/usr/sbin/sshd')` is `False` on Windows.
+
+**What/why/how:**
+- Lockfile upgrade via targeted relock (uv 0.13.4, matching the
+  project's required-version window):
+  `uv lock --upgrade-package certifi --upgrade-package filelock
+  --upgrade-package msgpack` → certifi 2026.11.20, msgpack 1.2.4,
+  filelock → 4.4.1 (py ≥3.11) **and** 4.1.0 (py 3.10).
+- The filelock split is a hard floor, not a resolution artifact: every
+  patched release (4.2.1, 4.2.12, 4.3.0, 4.4.1) declares
+  `requires-python >= 3.11` (checked against PyPI metadata), so Python
+  3.10 environments cannot get a patched filelock without dropping
+  py3.10 support. Accepted residual risk, documented: filelock is a
+  dev-only transitive dependency (virtualenv ← pre-commit,
+  python-discovery, cachecontrol[filecache]) — never shipped to
+  keychecker users — and every advisory in the batch describes
+  cross-local-account attacks on shared directories, unreachable on
+  ephemeral single-user CI runners. The security job audits a Python
+  3.11 venv, which resolves filelock 4.4.1 (fully patched).
+- `uv sync` applied the new lock to the local venv (certifi 2026.11.20,
+  filelock 4.4.1, msgpack 1.2.4 on CPython 3.13.12);
+  `.venv/bin/pip-audit --local --desc` → "No known vulnerabilities
+  found".
+- Windows test fix: the fallback-path constants (`/usr/sbin/sshd`,
+  `/usr/local/sbin/sshd`, `/sbin/sshd`) are POSIX by design; the
+  assertion used the host's `os.path.isabs`, which is `ntpath` on
+  Windows — and Python 3.13 changed `ntpath.isabs()` to no longer
+  report drive-less `/paths` as absolute (aligning with Windows API
+  semantics). Switched the assertion to `posixpath.isabs(path)` so it
+  tests the intended POSIX-absolute property on every platform; import
+  added.
+
+**Commands:**
+- `python3 -m pip install --break-system-packages uv==0.13.4` (sandbox
+  uv was 0.10.12, below the project's required-version window).
+- `python3 -m uv lock --upgrade-package certifi --upgrade-package
+  filelock --upgrade-package msgpack` — "Resolved 75 packages".
+- `python3 -m uv sync`; `.venv/bin/pip-audit --local --desc` — clean.
+- `.venv/bin/pytest tests/ -q` — 445 passed, 1 skipped.
+- `.venv/bin/ruff check` + `format --check` + `.venv/bin/mypy` on the
+  changed test file — clean. `aidc-scan` — clean.
+
+**Verification:** Security job expectation: bandit green (confirmed in
+the provided run log — Python 3.13.18 installed, SARIF uploaded),
+pip-audit exits 0 with the upgraded lock. Windows leg: helper file
+16 passed / 2 skipped (both win32 skips trigger), job green.
+
+**Notes:** The bandit-action re-pin from round 3 is confirmed working
+in the provided log ("Successfully set up CPython (3.13.18)",
+"SARIF output written", upload complete). If the py3.10 filelock
+exposure ever matters, the fix is a product decision (bump
+requires-python), not a lockfile change.
+
+---
+
 ## 2026-12-09 (round 4) — Windows CI: find_sshd exec-bit test cannot pass on win32
 
 **Summary:** The Windows leg of the CI matrix failed:
