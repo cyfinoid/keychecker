@@ -151,6 +151,33 @@ class TestSSHKeyAnalyzer:
         finally:
             os.unlink(key_path)
 
+    def test_get_key_info_dsa_emits_no_deprecation_warning(self):
+        """_get_key_info must not leak cryptography's DSA deprecation warning.
+
+        cryptography deprecates DSA itself, so even an isinstance() check
+        against dsa.DSAPrivateKey warns. keychecker deliberately keeps
+        detecting DSA keys (it reports them as deprecated SSH algorithms),
+        so the library-level warning must be suppressed here.
+        """
+        from cryptography.utils import CryptographyDeprecationWarning
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            private_key = dsa.generate_private_key(key_size=1024)  # nosec B505 # nosemgrep: python.cryptography.security.insufficient-dsa-key-size.insufficient-dsa-key-size
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            key_info = self.analyzer._get_key_info(
+                private_key, private_key.public_key()
+            )
+
+        assert key_info == {"type": "dsa", "bits": 1024, "algorithm": "ssh-dss"}
+        assert not any(
+            issubclass(w.category, CryptographyDeprecationWarning) for w in caught
+        ), "cryptography DSA deprecation warning leaked: " + str(
+            [str(w.message) for w in caught]
+        )
+
     def test_encrypted_pkcs8_pem_detected(self):
         """Test that OpenSSL PKCS#8 encrypted keys are detected as pkcs8."""
         # Not a real key: a 24-char dummy body that only exercises header

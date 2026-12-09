@@ -9,6 +9,56 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 — DSA warning leak fix, passphrase-flag secret-scan FP, filelock CVE (py3.11 floor)
+
+**Summary:** Three post-1.8.0 fixes: (1) cryptography's own
+`CryptographyDeprecationWarning` for DSA leaked to stderr when analyzing
+DSA private keys; (2) a GitHub code scanning alert flagged
+`"passphrase": True` in `_analyze_encrypted_key` as a potential hardcoded
+credential; (3) the filelock advisory (CVE-2026-144395 /
+GHSA-22wc-j8c9-7gxg, fixed in 4.3.0) hit the lock's `python<3.11`
+resolution (4.1.0).
+
+**What/why/how:**
+- DSA warning: cryptography ≥51 emits the warning on merely touching
+  `dsa.DSAPrivateKey`, so the `isinstance` branch in `_get_key_info`
+  warned even though keychecker intentionally detects DSA keys (and
+  reports them as deprecated SSH algorithms). The `isinstance` check is
+  now evaluated inside `warnings.catch_warnings()` ignoring
+  `CryptographyDeprecationWarning`. keychecker's own DSA-deprecated
+  insight still lands in `result["warnings"]`. Regression test:
+  `test_get_key_info_dsa_emits_no_deprecation_warning`.
+- Secret-scan FP: the boolean output field was rewritten to a named
+  local (`requires_passphrase = True`) — behavior identical, pattern
+  broken for the scanner.
+- filelock: OSV shows fixed ≥4.3.0; the lock already resolved 4.4.1 for
+  py≥3.11, but filelock 4.2+ requires Python ≥3.11, so the
+  `requires-python = ">=3.10"` branch pinned 4.1.0 (newest py3.10
+  release) which the advisory lists as affected. filelock is dev-only
+  transitive (pre-commit/virtualenv/python-discovery) — never shipped
+  to runtime users. Resolution chosen with the maintainer: raise the
+  floor to Python 3.11 (`requires-python`, trove classifiers, ruff
+  `target-version`, mypy `python_version`, CI matrices in ci.yml /
+  publish.yml, Readme/CONTRIBUTING/scripts docs) and regenerate the
+  lock (`uv lock` — now a single filelock 4.4.1 entry).
+
+**Commands:** `uv lock`; `rm -rf .venv && uv sync`; `uv run pytest -q`
+(446 passed, 1 skipped); `uv run pytest --cov=keychecker` (82% ≥ 80
+floor); `uv run ruff check keychecker tests`; `uv run mypy keychecker`;
+`aidc-scan` (all clean).
+
+**Verification:** manual DSA end-to-end check — generated a 1024-bit
+DSA key, ran `SSHKeyAnalyzer().analyze_key_file()` under
+`catch_warnings(record=True)`: result type `dsa`/`ssh-dss`, zero leaked
+`CryptographyDeprecationWarning`, keychecker's own deprecation warning
+present in `result["warnings"]`. `grep 'name = "filelock"' uv.lock`
+shows only version 4.4.1.
+
+**Notes:** The py3.10 drop is a user-facing support change and should
+be called out in the next release notes.
+
+---
+
 ## 2026-12-09 — TestPyPI publish check red: pipx installed 1.6.0 instead of 1.8.0-rc1
 
 **Summary:** The `publish-testpypi` job's "Test installation methods

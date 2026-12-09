@@ -33,7 +33,7 @@ jobs:
       contents: read  # Required to checkout repository contents
     strategy:
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13']
+        python-version: ['3.11', '3.12', '3.13']
     
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -83,7 +83,7 @@ jobs:
         enable-cache: true
     
     - name: Set up Python
-      run: uv python install 3.10  # Use minimum supported version for build
+      run: uv python install 3.11  # Use minimum supported version for build
     
     - name: Install build dependencies
       run: uv tool install twine
@@ -120,7 +120,7 @@ jobs:
         enable-cache: true
     
     - name: Set up Python
-      run: uv python install 3.10  # Use minimum supported version for build
+      run: uv python install 3.11  # Use minimum supported version for build
     
     - name: Build package
       run: uv build
@@ -236,7 +236,7 @@ jobs:
         enable-cache: true
     
     - name: Set up Python
-      run: uv python install 3.10  # Use minimum supported version for build
+      run: uv python install 3.11  # Use minimum supported version for build
     
     - name: Install pipx for installation testing
       run: |

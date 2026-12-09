@@ -13,7 +13,7 @@ cd keychecker
 ./scripts/setup-dev.sh    # Create .venv, install deps + dev tools
 ```
 
-Requires Python 3.10+. Dependency management is **uv**; the pinned version
+Requires Python 3.11+. Dependency management is **uv**; the pinned version
 window lives in `[tool.uv]` in `pyproject.toml`.
 
 ## Running checks

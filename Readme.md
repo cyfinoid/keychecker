@@ -9,7 +9,7 @@ _A fast CLI tool to fingerprint SSH private keys and identify which Git hosting 
 
 ## 📦 Latest Release: v1.8.0 (2026-12-04)
 
-**Current version:** `1.8.0` — requires Python 3.10+ (tested on 3.10–3.13). Full history: [CHANGELOG.md](CHANGELOG.md).
+**Current version:** `1.8.0` — requires Python 3.11+ (tested on 3.11–3.13). Full history: [CHANGELOG.md](CHANGELOG.md).
 
 What's new in v1.8.0:
 
@@ -29,7 +29,7 @@ What's new in v1.8.0:
 - 🏢 **Honest organization discovery** — every provider reports its
   capability in `--json`; token-gated APIs for Gitea.com, Codeberg and
   Gitee (`--gitea-token` / `--codeberg-token` / `--gitee-token`)
-- 🤖 **Engineering** — 3-OS (Linux/macOS/Windows) × Python 3.10–3.13 CI
+- 🤖 **Engineering** — 3-OS (Linux/macOS/Windows) × Python 3.11–3.13 CI
   matrix with weekly scheduled runs, pre-commit hooks (ruff), mypy over
   tests, and branch coverage measured at 80% (enforced via a
   `fail_under` ratchet)
@@ -80,7 +80,7 @@ What's new in v1.8.0:
 
 ### Installation
 
-> **Requirements:** Python 3.10+ (3.10–3.13 tested in CI).
+> **Requirements:** Python 3.11+ (3.11–3.13 tested in CI).
 
 ```bash
 # Using pipx (recommended for end users)

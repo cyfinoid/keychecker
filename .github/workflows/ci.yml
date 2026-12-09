@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13']
+        python-version: ['3.11', '3.12', '3.13']
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read  # Required to checkout repository contents
@@ -129,7 +129,7 @@ jobs:
                   
     - name: Run pip-audit vulnerability scan
       # Run pip-audit through uv so it executes inside the uv project
-      # environment (Python >=3.10 + locked deps) rather than against the
+      # environment (Python >=3.11 + locked deps) rather than against the
       # runner's ambient Python. `--local` audits only the packages
       # installed in the uv .venv.
       run: uv run pip-audit --local --desc
@@ -154,7 +154,7 @@ jobs:
         enable-cache: true
     
     - name: Set up Python
-      run: uv python install 3.10  # Use minimum supported version for build
+      run: uv python install 3.11  # Use minimum supported version for build
     
     - name: Install build dependencies
       run: uv tool install twine
