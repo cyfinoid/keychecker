@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "keychecker"
-version = "1.6.0"
+version = "1.8.0"
 authors = [
     {name = "Cyfinoid Research", email = "keychecker@cyfinoid.com"},
 ]
@@ -31,21 +31,9 @@ classifiers = [
 ]
 keywords = ["ssh", "key", "fingerprint", "git", "github", "gitlab", "bitbucket", "security", "audit"]
 dependencies = [
-    "cryptography>=50.0.1",
-    "asyncssh>=2.24.0",
-    "aiohttp>=3.14.3",
+    "cryptography>=50.0.2",
+    "aiohttp>=3.14.4",
     "tqdm>=4.70.1",
-]
-
-[project.optional-dependencies]
-dev = [
-    "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
-    "ruff>=0.16.9",
-    "mypy>=2.3.0",
-    "types-tqdm>=4.70.0",
-    "bandit>=1.9.4",
-    "pip-audit>=2.10.1",
 ]
 
 [project.scripts]
@@ -59,6 +47,9 @@ keychecker = "keychecker.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["keychecker*"]
+
+[tool.setuptools.package-data]
+keychecker = ["data/*.txt"]
 
 # Lint tooling switched from flake8+black to ruff.
 # Initial switch proposed in cyfinoid/keychecker#5 by @prgyn8 (PragyanTiwari);
@@ -81,25 +72,61 @@ warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
 
+# Tests: check types but don't demand annotations on every helper/fixture
+# (PLAN 7.3 — incremental; tighten per-module as annotations land).
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_untyped_calls = false
+check_untyped_defs = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+# Live provider smoke tests (tests/test_live_smoke.py) are opt-in:
+# deselected here, run explicitly with `pytest -m live` (see CONTRIBUTING.md).
+# CLI-passed -m overrides this, so `-m live` still works.
+addopts = ["-m", "not live"]
+markers = [
+    "e2e: end-to-end tests driving real subprocesses (loopback sshd, real ssh/git clients) — localhost-only, linux-gated",
+    "live: opt-in smoke tests against real hosting providers; needs KEYCHECKER_LIVE_TESTS=1 and network (never selected by default)",
+]
 
 # uv-specific configurations
 [tool.uv]
-required-version = ">=0.12.0,<0.13.0"
+required-version = ">=0.13.0,<0.14.0"
 
-# PEP 735 dependency groups (replaces the deprecated [tool.uv] dev-dependencies)
+# PEP 735 dependency groups — the single source for dev tooling.
+# (The former [project.optional-dependencies].dev duplicate is gone; use
+# `uv sync` to install the project plus the dev group.)
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
-    "ruff>=0.16.9",
-    "mypy>=2.3.0",
+    "pytest-cov>=7.1.0",
+    "pre-commit>=3.5.0",
+    "ruff>=0.16.10",
+    "mypy>=2.4.0",
     "types-tqdm>=4.70.0",
     "bandit>=1.9.4",
     "pip-audit>=2.10.1",
 ]
+
+[tool.coverage.run]
+source = ["keychecker"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+# Ratchet: 49% at tooling introduction (2026-12-03) → 75% after the Phase 3
+# provider-test safety net. Floor sits under the measured baseline to
+# tolerate cross-version variance across the 3.10–3.13 CI matrix.
+# Raise over time; never lower.
+# 2026-12-08: 74 → 80 after the new test tiers (loopback-sshd e2e +
+# real-HTTP org discovery) lifted the measured baseline to ~81.6% on the
+# worst-case leg (e2e tier skipped) and ~81.9% with it (linux).
+fail_under = 80

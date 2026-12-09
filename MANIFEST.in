@@ -6,3 +6,4 @@ recursive-include keychecker *.py
 global-exclude *.pyc
 global-exclude __pycache__
 global-exclude .DS_Store
+recursive-include keychecker/data *.txt

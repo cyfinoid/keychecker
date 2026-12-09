@@ -20,6 +20,10 @@ from keychecker.utils.output import OutputFormatter
 class FakeProvider(BaseGitProvider):
     """Concrete provider with fully controllable discovery behaviour."""
 
+    # Simulates a provider with working auto-discovery (base skips the
+    # discover_organizations call for capability "none" — PLAN 5.1).
+    ORG_DISCOVERY_CAPABILITY = "heuristic"
+
     def __init__(self, username="alice", discovered=None, accessible=None, **kwargs):
         super().__init__(
             ServerConfig(name="fake", hostname="fake.example.com"),
@@ -132,7 +136,12 @@ class TestOrgMergeHelpers:
         ]
 
     def test_merge_drops_falsey(self):
-        assert BaseGitProvider._merge_orgs(["", "acme"], ["", None]) == ["acme"]
+        from typing import Any, cast
+
+        # None in a str list is type-wrong on purpose — the helper must
+        # still drop it (defensive behavior)
+        falsy = cast(Any, ["", None])
+        assert BaseGitProvider._merge_orgs(["", "acme"], falsy) == ["acme"]
 
     @pytest.mark.parametrize(
         "base,manual,via_api,expected",
@@ -246,9 +255,10 @@ def _github(username="alice", api_orgs=None, accessible=None):
     async def fake_access(_path, owner, repo):
         return f"{owner}/{repo}" in accessible
 
-    provider.identify_user = fake_identify
-    provider._get_user_organizations_via_api = fake_api
-    provider.test_repository_access = fake_access
+    # instance-attribute fakes via setattr (mypy: not method overrides)
+    setattr(provider, "identify_user", fake_identify)
+    setattr(provider, "_get_user_organizations_via_api", fake_api)
+    setattr(provider, "test_repository_access", fake_access)
     return provider
 
 
@@ -452,3 +462,284 @@ class TestParallelValidation:
         assert results["github"]["reachable"] is True
         assert results["gitlab"]["reachable"] is False
         assert "kaboom" in results["gitlab"]["error"]
+
+
+class TestOrgCapabilityReporting:
+    """PLAN 5.1/5.3: honest JSON reporting replaces silent empty lists."""
+
+    def _provider(self, capability, **kwargs):
+        provider = FakeProvider(**kwargs)
+        # ClassVar shadowed per-instance (fake capability) via setattr
+        setattr(provider, "ORG_DISCOVERY_CAPABILITY", capability)
+        return provider
+
+    def test_none_capability_skips_discovery_and_reports(self):
+        provider = self._provider("none", username="alice", discovered=["x"])
+
+        async def fail_discover(_path, _username):
+            raise AssertionError("discover_organizations must not be called")
+
+        provider.discover_organizations = fail_discover
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["organizations"] == []
+        assert result["org_discovery_capability"] == "none"
+        assert "not supported" in result["org_discovery_note"]
+        assert result["error"] is None
+
+    def test_token_required_without_token_reports_note(self):
+        provider = self._provider("token-required", username="alice")
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["organizations"] == []
+        assert "requires an API token" in result["org_discovery_note"]
+
+    def test_manual_orgs_still_merged_for_none_capability(self):
+        provider = self._provider("none", username="alice")
+        result = asyncio.run(
+            provider.discover_organizations_only("k", manual_orgs=["acme"])
+        )
+        assert result["organizations"] == ["acme"]
+        assert result["discovery_method"] == "manual"
+        assert result["org_discovery_note"] is not None
+
+    def test_capability_key_present_on_error_path(self):
+        provider = self._provider("none", username=None)
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["org_discovery_capability"] == "none"
+        assert result["error"]  # could not identify username
+
+    def test_heuristic_capability_runs_discovery(self):
+        provider = self._provider("heuristic", username="alice", discovered=["autoorg"])
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["organizations"] == ["autoorg"]
+        assert result["org_discovery_note"] is None
+
+
+class _FakeResponse:
+    """Minimal aiohttp response stand-in for the org API."""
+
+    def __init__(self, status, headers=None, payload=None):
+        self.status = status
+        self.headers = headers or {}
+        self._payload = payload if payload is not None else []
+
+    async def json(self):
+        return self._payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _FakeSession:
+    """Replays canned responses in order (last one repeats)."""
+
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = 0
+
+    def get(self, url, headers=None):
+        resp = self._responses[min(self.calls, len(self._responses) - 1)]
+        self.calls += 1
+        return resp
+
+
+class TestGitHubRateLimits:
+    """PLAN 6.1: bounded wait-and-retry, honest rate_limited reporting."""
+
+    def _provider(self, responses):
+        # Direct instance: the _github() helper stubs the very method under
+        # test; here we exercise the real API path against a fake session.
+        provider = GitHubProvider(show_progress=False)
+        sleeps: list = []
+        setattr(provider, "_session", _FakeSession(responses))
+        setattr(provider, "_sleeps", sleeps)
+        return provider, sleeps
+
+    async def _call(self, provider, monkeypatch, sleeps):
+        async def fake_sleep(seconds):
+            sleeps.append(seconds)  # no inner await: patched name would recurse
+
+        monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+        return await provider._get_user_organizations_via_api("alice")
+
+    async def test_success_parses_orgs(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [_FakeResponse(200, payload=[{"login": "acme"}])]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == ["acme"]
+        assert provider.rate_limited is False
+        assert sleeps == []
+
+    async def test_404_is_not_rate_limit(self, monkeypatch):
+        provider, sleeps = self._provider([_FakeResponse(404)])
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is False
+
+    async def test_rate_limit_with_retry_after_then_success(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(429, headers={"Retry-After": "7"}),
+                _FakeResponse(200, payload=[{"login": "acme"}]),
+            ]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == ["acme"]
+        assert provider.rate_limited is False
+        assert sleeps == [7.0]
+
+    async def test_rate_limit_without_headers_gives_up(self, monkeypatch):
+        provider, sleeps = self._provider([_FakeResponse(429)])
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is True
+        assert sleeps == []
+
+    async def test_second_rate_limit_gives_up(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [_FakeResponse(429, headers={"Retry-After": "1"})]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is True
+        assert len(sleeps) == 1  # exactly one bounded retry
+
+    async def test_retry_after_capped_at_60s(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(403, headers={"Retry-After": "9999"}),
+                _FakeResponse(200),
+            ]
+        )
+        await self._call(provider, monkeypatch, sleeps)
+        assert sleeps == [60.0]
+
+    async def test_reset_header_capped_at_60s(self, monkeypatch):
+        import time as time_mod
+
+        far_future = time_mod.time() + 9999
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(429, headers={"X-RateLimit-Reset": str(far_future)}),
+                _FakeResponse(200),
+            ]
+        )
+        await self._call(provider, monkeypatch, sleeps)
+        assert sleeps == [60.0]
+
+    async def test_negative_and_garbage_headers_skipped(self, monkeypatch):
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(429, headers={"Retry-After": "-5"}),
+                _FakeResponse(429, headers={"Retry-After": "not-a-number"}),
+            ]
+        )
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        # garbage second header still allows the bounded retry (attempt
+        # consumed on branch entry); no wait scheduled for either
+        assert orgs == []
+        assert provider.rate_limited is True
+        assert sleeps == []
+
+    async def test_ratelimit_reset_header_used(self, monkeypatch):
+        import time as time_mod
+
+        future = time_mod.time() + 30
+        provider, sleeps = self._provider(
+            [
+                _FakeResponse(403, headers={"X-RateLimit-Reset": str(future)}),
+                _FakeResponse(200),
+            ]
+        )
+        await self._call(provider, monkeypatch, sleeps)
+        assert 0 < sleeps[0] <= 30
+
+    async def test_other_error_is_not_rate_limit(self, monkeypatch):
+        provider, sleeps = self._provider([_FakeResponse(500)])
+        orgs = await self._call(provider, monkeypatch, sleeps)
+        assert orgs == []
+        assert provider.rate_limited is False
+
+    def test_rate_limit_surfaces_in_org_discovery_json(self, monkeypatch):
+        provider = _github(api_orgs=None)
+
+        async def limited_api(_username):
+            # Mirror what the real method does when still rate-limited after
+            # its one bounded retry.
+            provider.rate_limited = True
+            return []
+
+        provider._get_user_organizations_via_api = limited_api
+        result = asyncio.run(provider.discover_organizations_only("k"))
+        assert result["rate_limited"] is True
+        assert "rate limited" in result["org_discovery_note"]
+        assert "--github-token" in result["org_discovery_note"]
+
+
+class TestPublicRepoFiltering:
+    """PLAN 6.2: anonymously-readable repos skipped unless --include-public."""
+
+    @staticmethod
+    def _provider(accessible, https_base="https://fake.example.com", public_names=()):
+        provider = FakeProvider(username="alice", accessible=accessible, discovered=[])
+        provider.config.https_base = https_base
+        public = set(public_names)
+
+        async def fake_public(owner, repo):
+            return f"{owner}/{repo}" in public
+
+        setattr(provider, "_is_public_repo", fake_public)
+        return provider
+
+    def test_public_repo_skipped_by_default(self):
+        provider = self._provider({"acme/secret"}, public_names={"acme/secret"})
+        result = asyncio.run(
+            provider.discover_repositories("k", ["secret"], manual_orgs=["acme"])
+        )
+        assert result["accessible_repositories"] == []
+        assert result["public_repositories_skipped"] == ["acme/secret"]
+        # attempts counted exactly once per probe (fresh-eyes fix: skipped
+        # repos were double-bumped): username target fails, org target skipped
+        assert result["total_attempts"] == 2
+        assert result["failed_attempts"] == 1
+        assert result["successful_attempts"] == 0
+
+    def test_private_repo_kept(self):
+        provider = self._provider({"acme/secret"})  # probe: not public
+        result = asyncio.run(
+            provider.discover_repositories("k", ["secret"], manual_orgs=["acme"])
+        )
+        assert [r["full_name"] for r in result["accessible_repositories"]] == [
+            "acme/secret"
+        ]
+        assert result["public_repositories_skipped"] == []
+
+    def test_include_public_keeps_everything(self):
+        provider = self._provider({"acme/secret"}, public_names={"acme/secret"})
+        result = asyncio.run(
+            provider.discover_repositories(
+                "k", ["secret"], manual_orgs=["acme"], include_public=True
+            )
+        )
+        assert [r["full_name"] for r in result["accessible_repositories"]] == [
+            "acme/secret"
+        ]
+        assert result["public_repositories_skipped"] == []
+
+    def test_no_https_base_never_filters(self):
+        provider = self._provider(
+            {"acme/secret"}, https_base=None, public_names={"acme/secret"}
+        )
+
+        async def fail_probe(owner, repo):
+            raise AssertionError("probe must not run without https_base")
+
+        provider._is_public_repo = fail_probe
+        result = asyncio.run(
+            provider.discover_repositories("k", ["secret"], manual_orgs=["acme"])
+        )
+        assert len(result["accessible_repositories"]) == 1
+        assert result["public_repositories_skipped"] == []

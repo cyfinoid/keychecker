@@ -4,9 +4,14 @@ Bitbucket-specific provider plugin for KeyChecker.
 TODO: Implement Bitbucket-specific functionality.
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 
-from .base import BaseGitProvider, ServerConfig
+from .base import (
+    BaseGitProvider,
+    ServerConfig,
+    build_repo_url,
+    custom_server_display_name,
+)
 
 
 class BitbucketProvider(BaseGitProvider):
@@ -21,80 +26,17 @@ class BitbucketProvider(BaseGitProvider):
         )
         super().__init__(config, timeout, concurrency, show_progress)
 
-    async def validate_key(self, private_key_path: str) -> Dict[str, Any]:
-        """
-        Validate SSH key against Bitbucket and extract user information.
+    # TODO-stub removed: capability metadata (PLAN 5.1) replaces
+    # silent empty org discovery. Base default returns [].
+    ORG_DISCOVERY_CAPABILITY = "none"
 
-        Note: Bitbucket does not reveal usernames in SSH banners for security reasons.
-        Only authentication status can be determined.
-        """
-        exit_code, stdout, stderr = await self._run_ssh_command(private_key_path)
-
-        # Combine stdout and stderr for analysis
-        output = (stdout + stderr).strip()
-        output_lower = output.lower()
-
-        result = {
-            "reachable": True,
-            "authenticated": False,
-            "username": None,  # Bitbucket doesn't reveal usernames in banners
-            "banner": output,
-            "error": None,
-        }
-
-        # Check for Bitbucket success patterns
+    def _match_success(
+        self, output: str, output_lower: str
+    ) -> Optional[Dict[str, Any]]:
+        """Bitbucket confirms the key; it never reveals usernames."""
         if "authenticated via ssh key" in output_lower:
-            result["authenticated"] = True
-            result["username"] = None  # Username not available from Bitbucket
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "permission denied (publickey)",
-                "permission denied for user",
-                "authentication failed",
-                "publickey authentication failed",
-            ]
-        ):
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - key not authorized"
-        elif any(
-            pattern in output_lower
-            for pattern in [
-                "connection refused",
-                "connection timed out",
-                "network is unreachable",
-            ]
-        ):
-            result["reachable"] = False
-            result["error"] = (
-                f"Connection failed - {output.split()[0] if output else 'unknown'}"
-            )
-        elif exit_code != 0:
-            result["authenticated"] = False
-            result["error"] = "Authentication failed - unknown error"
-
-        return result
-
-    async def identify_user(self, private_key_path: str) -> Optional[str]:
-        """
-        Identify the Bitbucket username associated with the private key.
-
-        Note: Bitbucket does not reveal usernames in SSH banners for security reasons.
-        This method will always return None.
-        """
-        validation_result = await self.validate_key(private_key_path)
-        return validation_result.get("username")  # Will always be None for Bitbucket
-
-    async def discover_organizations(
-        self, private_key_path: str, username: str
-    ) -> List[str]:
-        """
-        Discover Bitbucket workspaces/teams.
-
-        TODO: Implement Bitbucket workspace discovery.
-        """
-        # Placeholder - return empty list for now
-        return []
+            return {"authenticated": True}
+        return None
 
     async def test_repository_access(
         self, private_key_path: str, owner: str, repo_name: str
@@ -104,5 +46,35 @@ class BitbucketProvider(BaseGitProvider):
 
         TODO: Implement Bitbucket-specific repository testing.
         """
-        repo_url = f"git@bitbucket.org:{owner}/{repo_name}.git"
+        repo_url = build_repo_url(self.config, owner, repo_name)
         return await self._run_git_ls_remote(private_key_path, repo_url)
+
+
+class BitbucketSelfHostedProvider(BitbucketProvider):
+    """Self-hosted Bitbucket Data Center provider (PLAN 6.6).
+
+    Data Center instances use the same SSH banner as the cloud service
+    ("authenticated via ssh key"), so validation is inherited unchanged;
+    only the host configuration differs (``--server
+    bitbucket@git.internal.corp:7999``).
+    """
+
+    def __init__(
+        self,
+        hostname: str,
+        port: int = 22,
+        username: str = "git",
+        timeout: int = 5,
+        concurrency: int = 10,
+        show_progress: bool = True,
+    ):
+        """Initialize self-hosted Bitbucket provider."""
+        config = ServerConfig(
+            name=custom_server_display_name("bitbucket", hostname, port),
+            hostname=hostname,
+            port=port,
+            username=username,
+        )
+        # Explicit base init: skips the SaaS fixed-host __init__ (same
+        # pattern as GitHubEnterpriseProvider).
+        BaseGitProvider.__init__(self, config, timeout, concurrency, show_progress)

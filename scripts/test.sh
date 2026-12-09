@@ -59,13 +59,16 @@ uv run ruff check keychecker/ tests/ || {
 }
 
 echo "🔍 Running type checking..."
-uv run mypy keychecker/ || {
+uv run mypy keychecker/ tests/ || {
     echo "❌ Type checking issues found."
     exit 1
 }
 
-echo "🧪 Running tests with coverage..."
-uv run pytest -v tests/
+echo "🧪 Running tests with coverage (fails below the fail_under ratchet)..."
+uv run pytest -v tests/ --cov=keychecker --cov-report=term-missing || {
+  echo "❌ Tests or coverage gate failed."
+  exit 1
+}
 
 echo "🔒 Running security checks..."
 echo "Running bandit security scan..."

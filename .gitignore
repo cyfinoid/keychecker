@@ -150,3 +150,7 @@ id_*
 # Wordlists
 wordlists/
 usernames.txt
+
+# Generated SBOM / license artifacts (CI uploads them as workflow artifacts;
+# see docs/security.md — never commit these)
+sbom/

@@ -38,13 +38,16 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       with:
-        version: "0.12.23"
+        version: "0.13.4"
+        # uv cache integration from issue #4 / PR #5 by @prgyn8 — avoids
+        # re-downloading wheels on every ephemeral CI job.
+        enable-cache: true
     
     - name: Set up Python ${{ matrix.python-version }}
       run: uv python install ${{ matrix.python-version }}
     
     - name: Install dependencies
-      run: uv sync --all-extras
+      run: uv sync
     
     - name: Run tests
       run: uv run pytest -v
@@ -71,7 +74,10 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       with:
-        version: "0.12.23"
+        version: "0.13.4"
+        # uv cache integration from issue #4 / PR #5 by @prgyn8 — avoids
+        # re-downloading wheels on every ephemeral CI job.
+        enable-cache: true
     
     - name: Set up Python
       run: uv python install 3.10  # Use minimum supported version for build
@@ -97,6 +103,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read  # Required to checkout repository contents
+      id-token: write  # Required for PyPI trusted publishing (OIDC, issue #19)
     
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -104,13 +111,13 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       with:
-        version: "0.12.23"
+        version: "0.13.4"
+        # uv cache integration from issue #4 / PR #5 by @prgyn8 — avoids
+        # re-downloading wheels on every ephemeral CI job.
+        enable-cache: true
     
     - name: Set up Python
       run: uv python install 3.10  # Use minimum supported version for build
-    
-    - name: Install build dependencies
-      run: uv tool install twine
     
     - name: Build package
       run: uv build
@@ -130,10 +137,13 @@ jobs:
         ./scripts/version.sh "$VERSION_INPUT"
     
     - name: Publish to TestPyPI
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.TESTPYPI_API_TOKEN }}
-      run: uv tool run twine upload --repository testpypi dist/*
+      # Trusted publishing (issue #19): short-lived OIDC token instead of a
+      # long-lived TESTPYPI_API_TOKEN secret. Requires a pending publisher for
+      # owner=cyfinoid, repo=keychecker, workflow=publish.yml in TestPyPI
+      # project settings (one-time manual setup).
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      with:
+        repository-url: https://test.pypi.org/legacy/
     
     - name: Test installation methods from TestPyPI
       env:
@@ -202,6 +212,7 @@ jobs:
     if: github.event_name == 'release'
     permissions:
       contents: read  # Required to checkout repository contents
+      id-token: write  # Required for PyPI trusted publishing (OIDC, issue #19)
     
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -209,14 +220,16 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       with:
-        version: "0.12.23"
+        version: "0.13.4"
+        # uv cache integration from issue #4 / PR #5 by @prgyn8 — avoids
+        # re-downloading wheels on every ephemeral CI job.
+        enable-cache: true
     
     - name: Set up Python
       run: uv python install 3.10  # Use minimum supported version for build
     
-    - name: Install build dependencies
+    - name: Install pipx for installation testing
       run: |
-        uv tool install twine
         python -m pip install --user pipx
         python -m pipx ensurepath
     
@@ -260,10 +273,11 @@ jobs:
         echo "✅ All versions match: $RELEASE_VERSION"
     
     - name: Publish to PyPI
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-      run: uv tool run twine upload dist/*
+      # Trusted publishing (issue #19): short-lived OIDC token instead of a
+      # long-lived PYPI_API_TOKEN secret. Requires a pending publisher for
+      # owner=cyfinoid, repo=keychecker, workflow=publish.yml in PyPI project
+      # settings (one-time manual setup).
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
     
     - name: Verify publication with multiple installation methods
       env:

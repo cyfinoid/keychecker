@@ -3,14 +3,15 @@ Git hosting provider plugins for KeyChecker.
 """
 
 from .base import BaseGitProvider
-from .github import GitHubProvider
+from .github import GitHubProvider, GitHubEnterpriseProvider
 from .gitlab import GitLabProvider, GitLabSelfHostedProvider
-from .bitbucket import BitbucketProvider
+from .bitbucket import BitbucketProvider, BitbucketSelfHostedProvider
 from .codeberg import CodebergProvider
-from .gitea import GiteaProvider
+from .gitea import GiteaProvider, GiteaSelfHostedProvider
+from .generic import GenericSSHProvider
 from .huggingface import HuggingFaceProvider
 from .assembla import AssemblaProvider
-from .azuredevops import AzureDevOpsProvider
+from .azuredevops import AzureDevOpsProvider, AzureDevOpsSelfHostedProvider
 from .boltic import BolticProvider
 from .dataops import DataOpsProvider
 from .framagit import FramagitProvider
@@ -26,14 +27,19 @@ from .gitflic import GitFlicProvider
 __all__ = [
     "BaseGitProvider",
     "GitHubProvider",
+    "GitHubEnterpriseProvider",
     "GitLabProvider",
     "GitLabSelfHostedProvider",
     "BitbucketProvider",
+    "BitbucketSelfHostedProvider",
     "CodebergProvider",
     "GiteaProvider",
+    "GiteaSelfHostedProvider",
+    "GenericSSHProvider",
     "HuggingFaceProvider",
     "AssemblaProvider",
     "AzureDevOpsProvider",
+    "AzureDevOpsSelfHostedProvider",
     "BolticProvider",
     "DataOpsProvider",
     "FramagitProvider",

@@ -1,0 +1,17 @@
+# Pre-commit hooks for KeyChecker (PLAN 7.2).
+#
+# Install:  uv run pre-commit install
+# Run all:  uv run pre-commit run --all-files
+#
+# The rev is pinned to ruff-pre-commit v0.16.10 — the SAME ruff version as
+# the dev dependency group (ruff>=0.16.10) and CI, so local hooks and CI
+# never disagree. Bump both together.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: f12be1ebaa5351c1fc76472de98db2c3446c8253  # v0.16.10
+    hooks:
+      # Lint (equivalent of `ruff check keychecker/ tests/`)
+      - id: ruff-check
+        args: [--fix]
+      # Format (equivalent of `ruff format keychecker/ tests/`)
+      - id: ruff-format

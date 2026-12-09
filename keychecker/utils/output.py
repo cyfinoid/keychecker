@@ -81,8 +81,15 @@ class OutputFormatter:
         if result["key"].get("curve"):
             lines.append(f"Curve: {result['key']['curve']}")
 
-        passphrase_status = "YES" if result["key"]["passphrase"] else "NO"
-        lines.append(f"Passphrase: {passphrase_status}")
+        encrypted_flag = "YES" if result["key"]["passphrase"] else "NO"
+        lines.append(f"Passphrase: {encrypted_flag}")
+
+        if result["key"]["passphrase"] and not result["public_key"]["key_string"]:
+            lines.append(
+                "ℹ️  Passphrase-protected key: only structural analysis was "
+                "performed. Server validation is not possible without the "
+                "passphrase."
+            )
 
         # Public key info
         if result["public_key"]["key_string"]:
@@ -141,11 +148,6 @@ class OutputFormatter:
                     ):  # Default to True for backward compatibility
                         if result_data.get("username"):
                             lines.append(f"- {server}: {result_data['username']} ✅")
-                        elif result_data.get("requires_repo_path"):
-                            lines.append(
-                                f"- {server}: auth success, "
-                                f"username=? (repo path required)"
-                            )
                         else:
                             lines.append(f"- {server}: authenticated ✅")
                     else:
@@ -286,6 +288,12 @@ class OutputFormatter:
                 f"{discovery_method.split('+', 1)[1]}"
             )
 
+        # Honest why-not reporting (PLAN 5.1/5.3) — surfaced to CLI users,
+        # not just --json consumers.
+        org_note = org_discovery_results.get("org_discovery_note")
+        if org_note:
+            lines.append(f"⚠️  {org_note}")
+
         return "\n".join(lines)
 
     def _format_single_validation_result_human_readable(
@@ -300,11 +308,6 @@ class OutputFormatter:
             ):  # Default to True for backward compatibility
                 if result.get("username"):
                     lines.append(f"- {server_name}: {result['username']} ✅")
-                elif result.get("requires_repo_path"):
-                    lines.append(
-                        f"- {server_name}: auth success, "
-                        f"username=? (repo path required)"
-                    )
                 else:
                     lines.append(f"- {server_name}: authenticated ✅")
             else:
@@ -343,8 +346,15 @@ class OutputFormatter:
         if result["key"].get("curve"):
             lines.append(f"Curve: {result['key']['curve']}")
 
-        passphrase_status = "YES" if result["key"]["passphrase"] else "NO"
-        lines.append(f"Passphrase: {passphrase_status}")
+        encrypted_flag = "YES" if result["key"]["passphrase"] else "NO"
+        lines.append(f"Passphrase: {encrypted_flag}")
+
+        if result["key"]["passphrase"] and not result["public_key"]["key_string"]:
+            lines.append(
+                "ℹ️  Passphrase-protected key: only structural analysis was "
+                "performed. Server validation is not possible without the "
+                "passphrase."
+            )
 
         # Public key info
         if result["public_key"]["key_string"]:
@@ -407,10 +417,6 @@ class OutputFormatter:
                 ):  # Default to True for backward compatibility
                     if result_data.get("username"):
                         lines.append(f"- {server}: {result_data['username']} ✅")
-                    elif result_data.get("requires_repo_path"):
-                        lines.append(
-                            f"- {server}: auth success, username=? (repo path required)"
-                        )
                     else:
                         lines.append(f"- {server}: authenticated ✅")
                 else:
@@ -447,6 +453,13 @@ class OutputFormatter:
         lines.append(f"Total attempts: {total}")
         lines.append(f"Accessible repositories: {successful}")
         lines.append(f"Failed attempts: {failed}")
+
+        skipped_public = repo_discovery_results.get("public_repositories_skipped")
+        if skipped_public:
+            lines.append(
+                f"Public repositories skipped: {len(skipped_public)} "
+                f"(readable anonymously — use --include-public to keep them)"
+            )
 
         if repositories:
             # Group repositories by owner (user/organization)
