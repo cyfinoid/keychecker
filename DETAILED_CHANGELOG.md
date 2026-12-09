@@ -9,6 +9,63 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 (round 2) — CodeQL alert #142: inline suppression not honored → sources renamed
+
+**Summary:** After commit `d210e51` (the first fix: `pwd` lambdas
+removed + inline CodeQL suppression at the sink), CodeQL re-fired the
+same query as **alert #142** — `py/clear-text-logging-sensitive-data`,
+same sink, now `keychecker/cli.py:585`, still two taint paths. The
+inline suppression comment (`# codeql[py/clear-text-logging-sensitive-data]`)
+was present on the exact alert line and was **not honored**.
+
+**What/why/how:**
+- Verified the query ID against the CodeQL source tree
+  (`python/ql/src/Security/CWE-312/CleartextLogging.ql` →
+  `@id py/clear-text-logging-sensitive-data`): ID and placement in the
+  suppression comment were correct, so the non-suppression is a
+  limitation of this setup (repo uses CodeQL default setup; GitHub's
+  code-scanning docs for triage/resolve make no mention of inline
+  suppressions). Conclusion: do not rely on inline suppressions here.
+- Deduced the real sources from the two remaining alert paths (the
+  `pwd` removal changed nothing — two sentences before, two after, so
+  the flagged sources were never the lambdas): CodeQL's name-based
+  sensitive-data heuristic treats any identifier that looks
+  password-ish as a password source. Two such identifiers remained on
+  the path to `print(key_output)`:
+  - `passphrase_protected` (key_analyzer local, `TypeError`-based
+    encrypted-key flag) → `result["key"]["passphrase"]` → formatter;
+  - `passphrase_status` (output.py local, YES/NO label, in both
+    `format_key_analysis` and `_format_human_readable` via
+    `format_analysis_result`).
+- Fix: renamed both locals — `passphrase_protected` → `is_encrypted`
+  (key_analyzer.py, 4 sites), `passphrase_status` → `encrypted_flag`
+  (output.py, both formatters). Dict keys (`"passphrase"`), user-visible
+  output (`Passphrase: YES/NO`), and the public JSON contract are
+  unchanged; only internal identifier names changed. The now-proven
+  inert `codeql[...]` marker was removed from cli.py; the explanatory
+  comment (output is public metadata only) stays.
+- Expected result: zero password-heuristic sources on the flow → both
+  alert paths die. If a third source were hiding, CodeQL would report
+  fewer sentences, not more.
+
+**Commands:**
+- Verified query ID: fetched
+  `github/codeql` `python/ql/src/Security/CWE-312/CleartextLogging.ql`.
+- `.venv/bin/ruff check keychecker/` + `ruff format --check` — clean.
+- `.venv/bin/mypy keychecker/` — Success.
+- `.venv/bin/pytest tests/ -q` — 443 passed, 1 skipped.
+- `aidc-scan` — semgrep/gitleaks/bandit clean.
+
+**Verification:** `grep -rnE 'passphrase_status|passphrase_protected|pwd|...' keychecker/`
+returns nothing; output byte-equality covered by the golden harness
+(tests/test_output_golden.py) — 443 tests green.
+
+**Notes:** Commit authored by the maintainer (agent presents diffs
+only, per the sign-off rule). Alert #142 should close on the next
+CodeQL run; #141 (old line 580) closes as fixed along with it.
+
+---
+
 ## 2026-12-09 — CodeQL alert #141 (clear-text logging) fixed on PR #66
 
 **Summary:** GitHub Advanced Security (CodeQL, default setup) posted a

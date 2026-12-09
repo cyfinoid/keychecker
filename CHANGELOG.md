@@ -48,11 +48,16 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Fixed
 
-- CodeQL alert #141 (clear-text logging of sensitive information,
-  reported on PR #66) resolved: the private-key loader wrappers that
-  carried a password-named parameter (`pwd`, always called with `None`)
-  were replaced with direct `cryptography` loader calls, and the key
-  analysis output sink is annotated as containing public metadata only.
+- CodeQL alert #141/#142 (clear-text logging of sensitive information,
+  reported twice on PR #66) resolved by removing the last name-heuristic
+  sources from the flagged data flow: the private-key loader wrappers
+  that carried a password-named parameter (`pwd`, always called with
+  `None`) were replaced with direct `cryptography` loader calls, and the
+  passphrase boolean-flag locals were renamed (`is_encrypted`,
+  `encrypted_flag`) so no password-like identifier exists anywhere on
+  the path to the key-analysis output. Output content is unchanged
+  (public metadata only: type/bits, fingerprints, derived public key,
+  YES/NO passphrase flag).
 
 ### Security
 

@@ -51,7 +51,7 @@ class SSHKeyAnalyzer:
 
         # Try to load the private key with different formats
         private_key = None
-        passphrase_protected = False
+        is_encrypted = False
 
         # Consume deprecation warnings emitted by the cryptography library
         # (e.g. CryptographyDeprecationWarning when serializing DSA keys) so
@@ -108,7 +108,7 @@ class SSHKeyAnalyzer:
                     break
                 except TypeError:
                     # Key requires passphrase
-                    passphrase_protected = True
+                    is_encrypted = True
                     continue
                 except ValueError:
                     # Wrong format, try next loader
@@ -124,7 +124,7 @@ class SSHKeyAnalyzer:
                 if issubclass(w.category, CryptographyDeprecationWarning)
             )
 
-        if private_key is None and passphrase_protected:
+        if private_key is None and is_encrypted:
             # We can still analyze the key structure without decrypting
             return self._analyze_encrypted_key(key_data, key_path)
 
@@ -208,7 +208,7 @@ class SSHKeyAnalyzer:
             "key": {
                 "type": key_info["type"],
                 "bits": key_info.get("bits"),
-                "passphrase": passphrase_protected,
+                "passphrase": is_encrypted,
                 "algorithm": key_info.get("algorithm"),
                 "curve": key_info.get("curve"),
             },

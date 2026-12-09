@@ -581,8 +581,8 @@ async def run_analysis(args: Any, doc_sink: Optional[List[Dict]] = None) -> int:
             # fingerprints, the derived public key string, and the
             # passphrase YES/NO flag. No private key material or real
             # password can reach this print (the loader password argument
-            # is always None; CodeQL's flagged source is name-based only).
-            print(key_output)  # codeql[py/clear-text-logging-sensitive-data]
+            # is always None, and the passphrase state is a boolean flag).
+            print(key_output)
             sys.stdout.flush()  # Ensure output is displayed immediately
 
         # Save public key if requested

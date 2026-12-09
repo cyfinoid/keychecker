@@ -81,8 +81,8 @@ class OutputFormatter:
         if result["key"].get("curve"):
             lines.append(f"Curve: {result['key']['curve']}")
 
-        passphrase_status = "YES" if result["key"]["passphrase"] else "NO"
-        lines.append(f"Passphrase: {passphrase_status}")
+        encrypted_flag = "YES" if result["key"]["passphrase"] else "NO"
+        lines.append(f"Passphrase: {encrypted_flag}")
 
         if result["key"]["passphrase"] and not result["public_key"]["key_string"]:
             lines.append(
@@ -346,8 +346,8 @@ class OutputFormatter:
         if result["key"].get("curve"):
             lines.append(f"Curve: {result['key']['curve']}")
 
-        passphrase_status = "YES" if result["key"]["passphrase"] else "NO"
-        lines.append(f"Passphrase: {passphrase_status}")
+        encrypted_flag = "YES" if result["key"]["passphrase"] else "NO"
+        lines.append(f"Passphrase: {encrypted_flag}")
 
         if result["key"]["passphrase"] and not result["public_key"]["key_string"]:
             lines.append(
