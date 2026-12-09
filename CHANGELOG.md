@@ -48,6 +48,11 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Fixed
 
+- CI: the Bandit security-scan job failed on ubuntu-26.04 runners
+  because the pinned `PyCQA/bandit-action` v1.0.1 hardcodes setup-python
+  3.9, which those runners no longer provide. Re-pinned to upstream main
+  (2026-12-01, defaults to Python 3.13) until a tagged release carries
+  the fix.
 - CodeQL alert #141/#142 (clear-text logging of sensitive information,
   reported twice on PR #66) resolved by removing the last name-heuristic
   sources from the flagged data flow: the private-key loader wrappers

@@ -9,6 +9,44 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 (round 3) — CI: Bandit action failing on ubuntu-26.04 runners
+
+**Summary:** The `security` job in `ci.yml` failed at
+`PyCQA/bandit-action@67a458d (v1.0.1)`: the composite action hardcodes
+`actions/setup-python` with `python-version: 3.9`, and the runner
+(ubuntu-26.04) no longer has 3.9 in the actions/python-versions manifest
+("The version '3.9' with architecture 'x64' was not found for Ubuntu
+26.04"), so every subsequent step was skipped.
+
+**What/why/how:**
+- Checked upstream: `PyCQA/bandit-action` fixed exactly this in PR #49
+  ("Default python-version to 3.13", 2026-12-01) — `action.yml` gained a
+  `python-version` input (default `'3.13'`), `setup-python@v5` → `@v7`,
+  plus dep bumps (`checkout@v7`, `upload-sarif@v4.39.5`). The bandit
+  invocation itself is unchanged.
+- No tag carries the fix (`v1.0.1` from 2025-08-01 is the newest; the
+  `v1` moving tag points at the older v1.0.0), so the pin was bumped to
+  upstream main HEAD `5ee15704ce0ce9437334d09e994ae539c1fa8029` (SHA
+  keeps the supply-chain property; comment marks it for re-pin on
+  v1.0.2).
+- Also updated the pip-audit step comment: its "(3.9 here, pulled in by
+  the Bandit action)" detail was invalidated by the bump; the core
+  rationale (audit the uv .venv via `--local`, not the ambient Python)
+  is unchanged and kept.
+
+**Commands:**
+- Verified upstream: `compare/v1.0.1...main` diff + raw `action.yml` at
+  main (python-version default '3.13').
+- `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"`
+  — parses; `grep -rn "3\.9" .github/workflows/` — only the new
+  explanatory comment mentions 3.9.
+
+**Verification:** Next CI run on the PR must show the Bandit step
+installing Python 3.13 and uploading SARIF. Re-pin to the v1.0.2 tag
+when released.
+
+---
+
 ## 2026-12-09 (round 2) — CodeQL alert #142: inline suppression not honored → sources renamed
 
 **Summary:** After commit `d210e51` (the first fix: `pwd` lambdas
