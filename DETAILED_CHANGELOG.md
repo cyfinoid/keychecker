@@ -9,6 +9,79 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 — TestPyPI publish check red: pipx installed 1.6.0 instead of 1.8.0-rc1
+
+**Summary:** The `publish-testpypi` job's "Test installation methods
+from TestPyPI" step failed its version-equality gate: pip and uv
+reported 1.8.0-rc1 but pipx reported 1.6.0. The TestPyPI publication
+itself was fine — the pipx verification command was broken because
+current pipx resolves through uv.
+
+**What/why/how:**
+- Real PyPI's latest stable keychecker is exactly 1.6.0 (PyPI JSON API),
+  so pipx resolved the highest *stable* visible to it and never
+  considered the 1.8.0rc1 pre-release.
+- Reproduced locally with pipx 1.19.4 (what `python -m pip install
+  --user pipx` gets on the runners): the workflow's exact command
+  `pipx install --index-url https://test.pypi.org/simple/
+  --pip-args="--pre --extra-index-url https://pypi.org/simple/"
+  keychecker` installs keychecker 1.6.0.
+- Root cause is current pipx delegating resolution to uv (uv is used
+  when available, pip otherwise — 1.19.4 on these runners; "Fatal error
+  from uv prevented installation" appears in pipx logs when resolution
+  fails): (1) pip's `--pre` flag in `--pip-args` is not honored by the
+  uv backend — pre-releases stay excluded, so the highest stable wins;
+  (2) uv's default `first-index` strategy locks each package to the
+  first index that carries it — for keychecker that is real PyPI, so
+  TestPyPI-only versions are not even considered. uv's own hint spells
+  this out and recommends `--index-strategy unsafe-best-match`.
+- Fix: pin the exact uploaded version in all three install tests
+  (`"keychecker==$VERSION_INPUT"`) — a `==` specifier naming a
+  pre-release enables it without `--pre`, and makes the check verify
+  the exact published artifact rather than "some latest version". The
+  pipx command additionally passes `--index-strategy unsafe-best-match`
+  via `--pip-args`; `--pre` was dropped there since the uv backend
+  ignores it. The uv test already used `unsafe-best-match`; pip's
+  cross-index resolution takes the highest version regardless of index
+  order, so only the pin was needed there.
+
+**Commands:**
+- `pipx install --index-url https://test.pypi.org/simple/
+  --pip-args="--pre --extra-index-url https://pypi.org/simple/"
+  keychecker` → "installed package keychecker 1.6.0" (reproduces CI).
+- Same command with `keychecker==1.8.0-rc1` but without index strategy
+  → uv error: "keychecker was found on https://pypi.org/simple/, but
+  not at the requested version … use `--index-strategy
+  unsafe-best-match`".
+- Fixed command `pipx install --index-url
+  https://test.pypi.org/simple/ --pip-args="--extra-index-url
+  https://pypi.org/simple/ --index-strategy unsafe-best-match"
+  "keychecker==1.8.0-rc1"` → "installed package keychecker 1.8.0rc1";
+  `keychecker --version` → "keychecker 1.8.0-rc1" (matches
+  `$VERSION_INPUT` byte-for-byte).
+- Pinned pip venv install and pinned `uv add --pre …` install both →
+  keychecker 1.8.0-rc1.
+
+**Verification:**
+- All three package managers resolve and run the pinned pre-release
+  from TestPyPI locally (aarch64 CPython 3.13, pipx 1.19.4, uv 0.13.x);
+  `keychecker --help` exits 0 in each case.
+- Sanity check: plain `pipx install keychecker` against real PyPI still
+  installs 1.6.0 — confirms 1.6.0 is the stable the old command was
+  picking, and that the `publish-pypi` job (stable releases only, no
+  `--pre` involved) is unaffected by this bug.
+
+**Notes:**
+- The version gate itself worked as designed: it caught that the pipx
+  path installed something different from what was uploaded. The
+  publication was never at fault.
+- `publish-pypi`'s pipx step (`pipx install keychecker`) is correct as
+  written: stable-only resolution is the desired behavior for real
+  releases. Pinning it to `$RELEASE_TAG` would be a further
+  strengthening, not a fix — left alone to keep this change scoped.
+
+---
+
 ## 2026-12-09 (round 5) — pip-audit red: 42 vulns in the dev lock; + second Windows test fix
 
 **Summary:** Two more CI reds. (1) The `security` job's

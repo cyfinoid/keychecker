@@ -4,7 +4,10 @@ name: Publish to PyPI
 # 1. Manual TestPyPI: Use workflow_dispatch with a version (e.g., 1.0.1-rc1)
 #    - Updates version using ./scripts/version.sh
 #    - Publishes to TestPyPI for testing
-#    - Tests installation with pip, pipx, and uv (with --pre flag for pre-releases)
+#    - Tests installation with pip, pipx, and uv, each pinned to the exact
+#      uploaded version (pipx >=1.19 resolves through uv, where pip's --pre
+#      in --pip-args is not honored — a version pin + index strategy is used
+#      instead)
 # 2. Automatic PyPI: Triggered by GitHub releases
 #    - Verifies version consistency across files
 #    - Publishes to production PyPI (stable versions only)
@@ -155,7 +158,7 @@ jobs:
         echo "📦 Testing with pip in venv..."
         python -m venv test-pip-env
         source test-pip-env/bin/activate
-        pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ keychecker
+        pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "keychecker==$VERSION_INPUT"
         PIP_VERSION=$(keychecker --version | awk '{print $2}')
         keychecker --help > /dev/null
         deactivate
@@ -163,8 +166,15 @@ jobs:
         echo "✅ pip installation test passed (version: $PIP_VERSION)"
 
         # Test 2: pipx (isolated global installation)
+        # pipx >=1.19 resolves through uv: pip's --pre in --pip-args is not
+        # honored, and uv's default index strategy locks each package to the
+        # first index that carries it (real PyPI), so an un-pinned install
+        # silently picks the latest stable from PyPI (e.g. 1.6.0) instead of
+        # the TestPyPI pre-release. Pin the exact version and allow
+        # cross-index resolution instead — verified against pipx 1.19.4
+        # (logs/2026-12-09-testpypi-pipx-verification-fix.md).
         echo "📦 Testing with pipx..."
-        pipx install --index-url https://test.pypi.org/simple/ --pip-args="--pre --extra-index-url https://pypi.org/simple/" keychecker
+        pipx install --index-url https://test.pypi.org/simple/ --pip-args="--extra-index-url https://pypi.org/simple/ --index-strategy unsafe-best-match" "keychecker==$VERSION_INPUT"
         PIPX_VERSION=$(keychecker --version | awk '{print $2}')
         keychecker --help > /dev/null
         pipx uninstall keychecker
@@ -174,7 +184,7 @@ jobs:
         echo "📦 Testing with uv..."
         uv init --no-readme --no-workspace test-uv-project
         cd test-uv-project
-        uv add --pre --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/  --index-strategy unsafe-best-match keychecker
+        uv add --pre --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/  --index-strategy unsafe-best-match "keychecker==$VERSION_INPUT"
         uv sync --pre --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/  --index-strategy unsafe-best-match
         UV_VERSION=$(uv run --pre --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match keychecker --version | awk '{print $2}')
         uv run --pre --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match keychecker --help > /dev/null
