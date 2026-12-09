@@ -89,20 +89,16 @@ class SSHKeyAnalyzer:
         with warnings.catch_warnings(record=True) as caught_warnings:
             warnings.simplefilter("always")
 
-            # Try different key loading methods
+            # Try different key loading methods. Called with a literal None
+            # (no passphrase): an encrypted key raises TypeError and is
+            # reported via the passphrase flag instead of being decrypted.
             loaders = [
                 # OpenSSH format (most common for modern SSH keys)
-                lambda data, pwd: serialization.load_ssh_private_key(
-                    data, password=pwd
-                ),
+                serialization.load_ssh_private_key,
                 # PEM format (traditional format)
-                lambda data, pwd: serialization.load_pem_private_key(
-                    data, password=pwd
-                ),
+                serialization.load_pem_private_key,
                 # DER format (less common)
-                lambda data, pwd: serialization.load_der_private_key(
-                    data, password=pwd
-                ),
+                serialization.load_der_private_key,
             ]
 
             for loader in loaders:

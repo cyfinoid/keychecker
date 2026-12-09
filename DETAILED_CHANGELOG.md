@@ -9,6 +9,87 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-09 — CodeQL alert #141 (clear-text logging) fixed on PR #66
+
+**Summary:** GitHub Advanced Security (CodeQL, default setup) posted a
+PR review comment on PR #66 (`bh-eu-prep` → `main`):
+`py/clear-text-logging-sensitive-data` — "This expression logs sensitive
+data (password) as clear text", sink at `keychecker/cli.py:580`
+(`print(key_output)`), two taint paths. Both paths are name-heuristic
+false positives; the finding is resolved by removing the misleading
+password-named parameter and annotating the sink.
+
+**What/why/how:**
+- Root cause, path 1: `key_analyzer.analyze_key_file` built its loader
+  list as `lambda data, pwd: serialization.load_*_private_key(data,
+  password=pwd)`. CodeQL's sensitive-data heuristic treats any variable
+  named like a password (`pwd`/`password`/`passphrase`/...) as a source,
+  and taint propagated: `pwd` → returned key object → `private_key` →
+  derived public key string → `analysis_result` → `format_key_analysis`
+  → `print(key_output)`. In reality the argument was always `None`
+  (`loader(key_data, None)`) — the tool never decrypts; encrypted keys
+  raise `TypeError` and are reported via the passphrase flag.
+- Root cause, path 2: the boolean `passphrase_protected` /
+  `passphrase_status` (a YES/NO flag, not a secret) flows through the
+  same formatted output.
+- The output at the sink contains only public metadata: key type/bits,
+  fingerprints, the derived public key string, and the passphrase flag.
+  No private key material can reach it.
+- Fix 1 (`keychecker/core/key_analyzer.py`): dropped the wrapper lambdas
+  entirely — `loaders` now holds `serialization.load_ssh_private_key`,
+  `load_pem_private_key`, `load_der_private_key` directly, called as
+  `loader(key_data, None)`. All three take `(data, password)` so the
+  behavior is identical; the `pwd`-named identifier is gone, removing
+  the heuristic source instead of suppressing it.
+- Fix 2 (`keychecker/cli.py`): annotated the sink with an inline
+  CodeQL suppression
+  (`# codeql[py/clear-text-logging-sensitive-data]`) plus a comment
+  explaining why the output is public metadata only. The remaining
+  name-heuristic sources (`passphrase_*` flag variables) were
+  deliberately not renamed: the current names are semantically correct,
+  and renaming to dodge a heuristic would degrade readability while the
+  flag values are booleans, not secrets.
+
+**Why this surfaced on PR #66 and how it was missed until now:**
+- CodeQL runs via GitHub's default setup — there is no `codeql.yml` in
+  `.github/workflows/` — so it never runs locally; local gates (ruff,
+  mypy, pytest, bandit/aidc-scan/semgrep, osv-scanner, scorecard) do no
+  interprocedural taint tracking and were all green.
+- Code scanning annotates a PR only when the PR touches lines on the
+  alert's path. The `pwd` lambdas predate v1.7, and `print(key_output)`
+  existed on `main` (old line 271); PR #66's JSON-output refactor
+  re-indented/moved those exact lines, so CodeQL attributed the (likely
+  pre-existing) alert to this PR. The same alert may already exist on
+  the `main` branch analysis; it was invisible until now because
+  nobody had audited Security → Code scanning, and PR alerts are
+  review comments, not failing checks — CI stayed green.
+
+**Commands:**
+- `.venv/bin/ruff check keychecker/cli.py keychecker/core/key_analyzer.py`
+  and `.venv/bin/ruff format --check` — clean.
+- `.venv/bin/mypy keychecker/` — Success (32 source files).
+- `.venv/bin/pytest tests/ -q` — 443 passed, 1 skipped.
+- `aidc-scan` — semgrep/gitleaks/bandit clean.
+
+**Verification:** `grep -rn 'pwd' keychecker/` returns nothing; behavior
+unchanged (loader call signature equivalent); alert resolution to be
+confirmed by the CodeQL check on the next PR push.
+
+**Notes:** After pushing, confirm the CodeQL check reports no new
+alerts; if the suppression comment is not honored (older CodeQL
+version), the fallback is renaming the `passphrase_*` flag variables.
+
+**Review record:** aidc-review-record is not installed in this
+container; outcome recorded here instead. Self-review + fresh-eyes
+subagent review (2026-12-09): APPROVED, no blocking findings —
+fallback loop untouched, `loader(key_data, None)` call-compatible with
+all three loaders, changelog claims verified against the diff, alert
+number 141 confirmed from the PR review comment URL. Pre-existing
+follow-up noted: the `except TypeError` encrypted-key branch is only
+exercised via `_analyze_encrypted_key` directly, not end-to-end.
+
+---
+
 ## 2026-12-08 — End-to-end test tiers (loopback sshd, real HTTP, opt-in live)
 
 **Summary:** The suite (~300 tests) was 100% hermetic-by-fake: every

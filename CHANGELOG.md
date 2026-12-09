@@ -48,6 +48,12 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Fixed
 
+- CodeQL alert #141 (clear-text logging of sensitive information,
+  reported on PR #66) resolved: the private-key loader wrappers that
+  carried a password-named parameter (`pwd`, always called with `None`)
+  were replaced with direct `cryptography` loader calls, and the key
+  analysis output sink is annotated as containing public metadata only.
+
 ### Security
 
 ## [1.8.0] - 2026-12-04

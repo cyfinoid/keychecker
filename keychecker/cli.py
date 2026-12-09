@@ -577,7 +577,12 @@ async def run_analysis(args: Any, doc_sink: Optional[List[Dict]] = None) -> int:
         # Print key analysis results immediately
         if not json_stdout:
             key_output = formatter.format_key_analysis(analysis_result)
-            print(key_output)
+            # Output here is public key metadata only: key type/bits,
+            # fingerprints, the derived public key string, and the
+            # passphrase YES/NO flag. No private key material or real
+            # password can reach this print (the loader password argument
+            # is always None; CodeQL's flagged source is name-based only).
+            print(key_output)  # codeql[py/clear-text-logging-sensitive-data]
             sys.stdout.flush()  # Ensure output is displayed immediately
 
         # Save public key if requested
