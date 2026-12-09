@@ -48,6 +48,14 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Fixed
 
+- CI: the TestPyPI pre-release verification failed with "pipx: 1.6.0" —
+  pipx >=1.19 resolves through uv, where pip's `--pre` in `--pip-args` is
+  not honored and uv's default index strategy locks each package to the
+  first index carrying it (real PyPI), so pipx silently installed the
+  latest stable from PyPI instead of the TestPyPI pre-release. The
+  pip/pipx/uv install tests now pin the exact uploaded version
+  (`keychecker==$VERSION_INPUT`), and the pipx step passes
+  `--index-strategy unsafe-best-match`.
 - CI: the Windows leg failed because `find_sshd`'s fallback filter
   relies on POSIX exec bits, which `os.access(X_OK)` cannot express on
   Windows (every existing file reports as executable) — the
