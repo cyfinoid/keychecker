@@ -9,6 +9,33 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-10 — One-shot dependency upgrade (uv lock --upgrade)
+
+**Summary:** Upgraded every dependency to latest allowed by constraints
+and revalidated the whole suite.
+
+**What/why/how:**
+- `uv lock --upgrade` after the py3.11 floor change; 30 packages moved.
+- Runtime deps: cryptography 50.0.2 → **51.0.1** (major — the DSA
+  deprecation suppression added yesterday was re-verified implicitly:
+  the DSA regression test passes on 51.x), aiohttp 3.14.4 → 3.14.5,
+  tqdm already latest (4.70.1).
+- Notable tooling bumps: pytest 9.2.0, pytest-asyncio 1.5.0, ruff
+  0.17.6, mypy 2.4.1, virtualenv 21.17.1, stevedore 5.10.0.
+- Fresh venv (`rm -rf .venv && uv sync`), then `uv run pytest -q`
+  (446 passed, 1 skipped), `--cov` (82% ≥ 80 floor), `ruff check`
+  clean, `mypy` clean, `aidc-scan` clean on changed scope.
+- OSV querybatch on cryptography 51.0.1 / aiohttp 3.14.5 / filelock
+  4.4.1: zero known vulns; PyPI JSON confirms all three runtime deps
+  are the newest published versions.
+
+**Notes:** `aidc-scan --all` flags shellcheck/bandit findings inside
+the gitignored `.venv/` (tqdm's shipped completion.sh, site-packages
+code) — vendor artifacts, not project source; a follow-up to make the
+full-repo scan respect `.gitignore` is worth considering.
+
+---
+
 ## 2026-12-09 — DSA warning leak fix, passphrase-flag secret-scan FP, filelock CVE (py3.11 floor)
 
 **Summary:** Three post-1.8.0 fixes: (1) cryptography's own

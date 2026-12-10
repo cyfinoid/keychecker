@@ -28,6 +28,14 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Changed
 
+- All dependencies upgraded in one pass (`uv lock --upgrade`): runtime
+  deps cryptography 50.0.2 → 51.0.1, aiohttp 3.14.4 → 3.14.5, tqdm
+  already at 4.70.1 (latest); ~25 dev/tooling packages updated
+  (pytest 9.2.0, ruff 0.17.6, mypy 2.4.1, virtualenv 21.17.1,
+  pre-commit chain, etc.). All three runtime deps verified as latest
+  on PyPI and clean against OSV; full test suite, ruff, mypy and
+  coverage (82%) pass on the upgraded set.
+
 - Minimum supported Python raised 3.10 → 3.11 (CI matrix, classifiers,
   ruff/mypy targets, docs). This removes the only vulnerable dependency
   resolution: filelock 4.1.0 (CVE-2026-144395 / GHSA-22wc-j8c9-7gxg,
