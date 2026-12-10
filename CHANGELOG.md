@@ -28,6 +28,13 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Changed
 
+- Pinned build tool `uv` bumped 0.13.4 → 0.13.13 in
+  `requirements-uv.txt` (within the pyproject range
+  `>=0.13.0,<0.14.0`), with regenerated PyPI SHA-256 hashes
+  (19 wheels/sdists). Hash-verified install verified via
+  `pip install --require-hashes --dry-run`; `pip-audit` on the file:
+  no known vulnerabilities. Supersedes Dependabot PR #65.
+
 - All dependencies upgraded in one pass (`uv lock --upgrade`): runtime
   deps cryptography 50.0.2 → 51.0.1, aiohttp 3.14.4 → 3.14.5, tqdm
   already at 4.70.1 (latest); ~25 dev/tooling packages updated
@@ -66,8 +73,12 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 - The `CryptographyDeprecationWarning` from cryptography's own DSA
   deprecation no longer leaks to stderr when analyzing a DSA private
-  key (`key_analyzer.py:_get_key_info`). DSA keys are still detected
-  and reported as deprecated SSH algorithms.
+  key. All DSA-touching cryptography calls in the analysis path are
+  now warning-safe: the `isinstance`/`key_size` checks in
+  `_get_key_info` run under suppression, and `private_key.public_key()`
+  is captured alongside the other deprecation warnings (some
+  cryptography builds warn on instance access, not just class access).
+  DSA keys are still detected and reported as deprecated algorithms.
 - Replaced the inline `"passphrase": True` literal in
   `_analyze_encrypted_key` with a named flag so secret-scanning rules
   stop flagging the boolean output field as a hardcoded credential

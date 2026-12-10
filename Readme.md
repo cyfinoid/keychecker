@@ -675,6 +675,7 @@ Connect with other security researchers, share your findings, and get help with 
 We'd like to thank the following contributors for their valuable input and support:
 
 - **[Kumar Ashwin](https://github.com/0xcardinal/)** - Initial ideation and help with PoC building
+- **[Pragyan Tiwari](https://github.com/prgyn8/)** - CI improvements via [PR #5](https://github.com/cyfinoid/keychecker/pull/5): uv cache integration (`enable-cache` on all CI jobs) and the switch from flake8+black to [ruff](https://docs.astral.sh/ruff/) for linting and formatting (adapted rather than merged directly; credited in the workflow comments and `pyproject.toml`)
 
 ---
 

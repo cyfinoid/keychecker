@@ -9,6 +9,31 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-10 — uv build-tool pin bump 0.13.4 → 0.13.13 (supersedes PR #65)
+
+**Summary:** Regenerated `requirements-uv.txt` for uv 0.13.13 (still
+within pyproject's `>=0.13.0,<0.14.0`), replacing Dependabot PR #65.
+
+**What/why/how:**
+- Pulled all 19 file digests for 0.13.13 from the PyPI JSON API and
+  regenerated the hash-pinned file in the same format/comment
+  structure, updating the "Last updated" header to 2026-12-10.
+- Verified the pin resolves and hash-checks:
+  `pip install --require-hashes --dry-run -r requirements-uv.txt`
+  → `Would install uv==0.13.13`; `uv run pip-audit -r
+  requirements-uv.txt` → no known vulnerabilities.
+- Updated the stale `0.13.4` reference in `scripts/README.md`; no
+  other docs referenced the old version.
+
+**Commands:** `uv run pytest -q` (446 passed, 1 skipped);
+`./scripts/test.sh` (exit 0, includes pip-audit on the file);
+`aidc-scan` clean.
+
+**Notes:** Merge our branch and close #65 — merging the PR directly
+would be redundant (and would lack the docs-line update).
+
+---
+
 ## 2026-12-10 — One-shot dependency upgrade (uv lock --upgrade)
 
 **Summary:** Upgraded every dependency to latest allowed by constraints
@@ -48,13 +73,16 @@ resolution (4.1.0).
 
 **What/why/how:**
 - DSA warning: cryptography ≥51 emits the warning on merely touching
-  `dsa.DSAPrivateKey`, so the `isinstance` branch in `_get_key_info`
-  warned even though keychecker intentionally detects DSA keys (and
-  reports them as deprecated SSH algorithms). The `isinstance` check is
-  now evaluated inside `warnings.catch_warnings()` ignoring
-  `CryptographyDeprecationWarning`. keychecker's own DSA-deprecated
-  insight still lands in `result["warnings"]`. Regression test:
-  `test_get_key_info_dsa_emits_no_deprecation_warning`.
+  `dsa.DSAPrivateKey` — and on some builds/Python versions also on
+  instance access (`public_key()`, `key_size`). Every DSA-touching
+  call in the analysis path is now warning-safe: the
+  `isinstance`/`key_size` checks in `_get_key_info` run inside a
+  suppression block, and `private_key.public_key()` is captured via
+  `catch_warnings(record=True)` and folded into the reported
+  deprecation warnings. keychecker's own DSA-deprecated insight still
+  lands in `result["warnings"]`. Regression tests:
+  `test_get_key_info_dsa_emits_no_deprecation_warning` plus the
+  existing `test_analyze_dsa_key_captures_deprecation_warning`.
 - Secret-scan FP: the boolean output field was rewritten to a named
   local (`requires_passphrase = True`) — behavior identical, pattern
   broken for the scanner.
