@@ -171,8 +171,18 @@ class SSHKeyAnalyzer:
                     "corresponding private key file."
                 )
 
-        # Extract public key
-        public_key = private_key.public_key()
+        # Extract public key (this can emit CryptographyDeprecationWarning
+        # for deprecated algorithms like DSA on newer cryptography builds —
+        # some warn on instance access, not just class access — so capture
+        # it alongside the other deprecation warnings)
+        with warnings.catch_warnings(record=True) as caught_warnings:
+            warnings.simplefilter("always")
+            public_key = private_key.public_key()
+        deprecation_warnings.extend(
+            str(w.message)
+            for w in caught_warnings
+            if issubclass(w.category, CryptographyDeprecationWarning)
+        )
 
         # Get key type and size
         key_info = self._get_key_info(private_key, public_key)
@@ -389,8 +399,13 @@ class SSHKeyAnalyzer:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", CryptographyDeprecationWarning)
             is_dsa = isinstance(private_key, dsa.DSAPrivateKey)
+            if is_dsa:
+                # Newer cryptography builds also warn on instance attribute
+                # access (key_size) for deprecated algorithms, not just on
+                # class references — keep the whole branch covered.
+                dsa_bits = private_key.key_size
         if is_dsa:
-            return {"type": "dsa", "bits": private_key.key_size, "algorithm": "ssh-dss"}
+            return {"type": "dsa", "bits": dsa_bits, "algorithm": "ssh-dss"}
         elif isinstance(private_key, ed25519.Ed25519PrivateKey):
             return {"type": "ed25519", "bits": 256, "algorithm": "ssh-ed25519"}
         elif isinstance(private_key, ec.EllipticCurvePrivateKey):

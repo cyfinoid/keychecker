@@ -48,13 +48,16 @@ resolution (4.1.0).
 
 **What/why/how:**
 - DSA warning: cryptography ≥51 emits the warning on merely touching
-  `dsa.DSAPrivateKey`, so the `isinstance` branch in `_get_key_info`
-  warned even though keychecker intentionally detects DSA keys (and
-  reports them as deprecated SSH algorithms). The `isinstance` check is
-  now evaluated inside `warnings.catch_warnings()` ignoring
-  `CryptographyDeprecationWarning`. keychecker's own DSA-deprecated
-  insight still lands in `result["warnings"]`. Regression test:
-  `test_get_key_info_dsa_emits_no_deprecation_warning`.
+  `dsa.DSAPrivateKey` — and on some builds/Python versions also on
+  instance access (`public_key()`, `key_size`). Every DSA-touching
+  call in the analysis path is now warning-safe: the
+  `isinstance`/`key_size` checks in `_get_key_info` run inside a
+  suppression block, and `private_key.public_key()` is captured via
+  `catch_warnings(record=True)` and folded into the reported
+  deprecation warnings. keychecker's own DSA-deprecated insight still
+  lands in `result["warnings"]`. Regression tests:
+  `test_get_key_info_dsa_emits_no_deprecation_warning` plus the
+  existing `test_analyze_dsa_key_captures_deprecation_warning`.
 - Secret-scan FP: the boolean output field was rewritten to a named
   local (`requires_passphrase = True`) — behavior identical, pattern
   broken for the scanner.

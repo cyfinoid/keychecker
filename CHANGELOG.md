@@ -66,8 +66,12 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 - The `CryptographyDeprecationWarning` from cryptography's own DSA
   deprecation no longer leaks to stderr when analyzing a DSA private
-  key (`key_analyzer.py:_get_key_info`). DSA keys are still detected
-  and reported as deprecated SSH algorithms.
+  key. All DSA-touching cryptography calls in the analysis path are
+  now warning-safe: the `isinstance`/`key_size` checks in
+  `_get_key_info` run under suppression, and `private_key.public_key()`
+  is captured alongside the other deprecation warnings (some
+  cryptography builds warn on instance access, not just class access).
+  DSA keys are still detected and reported as deprecated algorithms.
 - Replaced the inline `"passphrase": True` literal in
   `_analyze_encrypted_key` with a named flag so secret-scanning rules
   stop flagging the boolean output field as a hardcoded credential
