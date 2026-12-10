@@ -23,11 +23,14 @@
    the advisory's fixed version (4.3.0) requires ≥3.11. filelock is a
    dev-only transitive dep (pre-commit/virtualenv/python-discovery).
 
-## Change
+Change
 
-- `_get_key_info`: DSA `isinstance` check evaluated inside
-  `warnings.catch_warnings()` + `simplefilter("ignore",
-  CryptographyDeprecationWarning)`. DSA detection and the
+- `_get_key_info`: DSA `isinstance` AND `key_size` access evaluated
+  inside `warnings.catch_warnings()` + `simplefilter("ignore",
+  CryptographyDeprecationWarning)` (instance access also warns on some
+  cryptography builds). `private_key.public_key()` in the main path
+  captured via `catch_warnings(record=True)` and folded into the
+  reported deprecation warnings. DSA detection and the
   keychecker-level "deprecated algorithm" reporting unchanged.
 - `_analyze_encrypted_key`: inline literal replaced with named local
   `requires_passphrase` (behavior identical).

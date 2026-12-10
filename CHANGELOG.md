@@ -28,6 +28,13 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Changed
 
+- Pinned build tool `uv` bumped 0.13.4 → 0.13.13 in
+  `requirements-uv.txt` (within the pyproject range
+  `>=0.13.0,<0.14.0`), with regenerated PyPI SHA-256 hashes
+  (19 wheels/sdists). Hash-verified install verified via
+  `pip install --require-hashes --dry-run`; `pip-audit` on the file:
+  no known vulnerabilities. Supersedes Dependabot PR #65.
+
 - All dependencies upgraded in one pass (`uv lock --upgrade`): runtime
   deps cryptography 50.0.2 → 51.0.1, aiohttp 3.14.4 → 3.14.5, tqdm
   already at 4.70.1 (latest); ~25 dev/tooling packages updated
