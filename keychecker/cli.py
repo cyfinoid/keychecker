@@ -379,6 +379,17 @@ Exit codes:
         ),
     )
     parser.add_argument(
+        "--github-user",
+        metavar="USERNAME",
+        help=(
+            "GitHub username to check for a commit-signing key match. "
+            "Needed when the key is registered only as a signing key (SSH "
+            "authentication fails, so the username cannot be read from the "
+            "banner). Uses GitHub's public /users/USERNAME/ssh_signing_keys "
+            "endpoint; requires GitHub validation (not --no-validate)."
+        ),
+    )
+    parser.add_argument(
         "--gitea-token",
         help=(
             "Gitea.com API token for organization discovery — required "
@@ -547,6 +558,7 @@ async def run_analysis(args: Any, doc_sink: Optional[List[Dict]] = None) -> int:
         "warnings": None,
         "validation_skipped": None,
         "validation": None,
+        "github_signing_key": None,
         "organization_discovery": None,
         "repository_discovery": None,
     }
@@ -650,6 +662,33 @@ async def run_analysis(args: Any, doc_sink: Optional[List[Dict]] = None) -> int:
 
         if validation_results:
             json_doc["validation"] = validation_results
+
+        # GitHub commit-signing key check: when GitHub was validated, ask
+        # the public API whether this key is registered as a signing key
+        # (separate list from authentication keys — signing-only keys fail
+        # SSH auth yet can still sign commits). Username comes from the
+        # SSH banner, --github-user, or (with a token) GET /user.
+        if (
+            validation_results
+            and "github" in validation_results
+            and not analysis_result.get("validation_skipped")
+            and analysis_result["public_key"].get("key_string")
+        ):
+            github_val = validation_results.get("github") or {}
+            github_username = None
+            if github_val.get("authenticated") and github_val.get("username"):
+                github_username = github_val["username"]
+            if not github_username and getattr(args, "github_user", None):
+                github_username = args.github_user
+
+            signing_result = await validator.check_github_signing_key(
+                analysis_result["public_key"]["key_string"], github_username
+            )
+            if signing_result is not None:
+                json_doc["github_signing_key"] = signing_result
+                if not json_stdout:
+                    print(formatter.format_github_signing_key(signing_result))
+                    sys.stdout.flush()
 
         # Add a clear line after validation to prevent progress bar interference
         if not json_stdout:
@@ -950,6 +989,24 @@ def validate_args(args: Any) -> None:
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if args.github_user is not None:
+        if args.no_validate:
+            print(
+                "❌ Error: --github-user requires GitHub validation "
+                "(cannot be used with --no-validate)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if not re.fullmatch(
+            r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", args.github_user
+        ):
+            print(
+                f"❌ Error: Invalid --github-user value: {args.github_user!r} "
+                "(GitHub logins are 1-39 alphanumeric/hyphen characters)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
     # Validate argument combinations
     if args.validate is not None and args.no_validate:

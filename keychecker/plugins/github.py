@@ -5,7 +5,8 @@ GitHub-specific provider plugin for KeyChecker.
 import asyncio
 import re
 import time
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import aiohttp
 
@@ -312,6 +313,168 @@ class GitHubProvider(BaseGitProvider):
 
         return results
 
+    # ------------------------------------------------------------------
+    # Commit-signing key check
+    # ------------------------------------------------------------------
+    # GitHub keeps SSH keys in two independent lists: "authentication"
+    # keys (used for git over SSH) and "signing" keys (used to sign
+    # commits/tags). A key stolen from a developer may be registered only
+    # as a signing key, so SSH validation alone cannot tell whether it can
+    # forge signed commits. The public REST endpoint
+    # ``GET /users/{username}/ssh_signing_keys`` is accessible without
+    # authentication and returns ``{id, key, title, created_at}`` items;
+    # the key being tested is compared locally (never transmitted).
+    _SIGNING_KEYS_PER_PAGE = 100
+
+    @staticmethod
+    def _public_key_blob(key: Optional[str]) -> Optional[str]:
+        """Return the base64 key blob from an OpenSSH public key line.
+
+        Comments and surrounding whitespace are ignored, so a key
+        registered on GitHub (``ssh-ed25519 AAAA...``) matches the same
+        key derived locally even when one side carries a comment.
+        """
+        if not key:
+            return None
+        parts = key.strip().split()
+        if len(parts) < 2 or not parts[1]:
+            return None
+        return parts[1]
+
+    def _api_headers(self) -> Dict[str, str]:
+        """Standard GitHub API headers, with token auth when configured."""
+        headers = {
+            "Accept": "application/vnd.github.v3+json",
+            "User-Agent": "KeyChecker/1.0.0",
+        }
+        if self.api_token:
+            headers["Authorization"] = f"token {self.api_token}"
+        return headers
+
+    async def _github_get(self, url: str) -> Tuple[int, Any, Optional[str]]:
+        """GET ``url`` from the GitHub API.
+
+        Returns ``(status, json_body, error)``. ``status`` is ``0`` when
+        the request itself failed (network/timeout); ``error`` carries a
+        short human-readable reason in that case. A non-JSON 200 body
+        yields ``(200, None, "invalid JSON response")``.
+        """
+        try:
+            if not self._session:
+                timeout = aiohttp.ClientTimeout(total=self.timeout)
+                self._session = aiohttp.ClientSession(timeout=timeout)
+            async with self._session.get(url, headers=self._api_headers()) as response:
+                if response.status != 200:
+                    return response.status, None, None
+                try:
+                    return 200, await response.json(), None
+                except Exception:
+                    return 200, None, "invalid JSON response"
+        except Exception as e:
+            return 0, None, f"request failed: {e}"
+
+    async def check_signing_key(
+        self, public_key: str, username: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Check whether ``public_key`` is a GitHub commit-signing key.
+
+        Args:
+            public_key: OpenSSH public key line derived from the private
+                key being analyzed (the key material is compared locally
+                and is never sent to GitHub).
+            username: GitHub login to check against. When omitted, a
+                configured API token is used to resolve the token owner
+                via ``GET /user`` (and, if that fails, the authenticated
+                ``GET /user/ssh_signing_keys`` endpoint is used directly).
+
+        Returns:
+            Dictionary with:
+            - ``checked``: True when the API gave a definitive answer
+            - ``is_signing_key``: True/False, or None when not checked
+            - ``username``: account the check was performed against
+            - ``matches``: matching signing-key metadata (id/title/created_at)
+            - ``source``: ``"public"`` or ``"token"`` endpoint used
+            - ``error``: reason the check could not be completed, else None
+        """
+        result: Dict[str, Any] = {
+            "checked": False,
+            "is_signing_key": None,
+            "username": username,
+            "matches": [],
+            "source": None,
+            "error": None,
+        }
+
+        wanted_blob = self._public_key_blob(public_key)
+        if wanted_blob is None:
+            result["error"] = "No public key available to check"
+            return result
+
+        target_username = username
+        if not target_username and self.api_token:
+            # Resolve the token owner so the public (unscoped) endpoint
+            # can be used — classic tokens need the read:ssh_signing_key
+            # scope for /user/ssh_signing_keys, which most tokens lack.
+            status, data, _ = await self._github_get(f"{self.api_base_url}/user")
+            if status == 200 and isinstance(data, dict) and data.get("login"):
+                target_username = data["login"]
+                result["username"] = target_username
+
+        if target_username:
+            url = (
+                f"{self.api_base_url}/users/{quote(str(target_username), safe='')}"
+                f"/ssh_signing_keys?per_page={self._SIGNING_KEYS_PER_PAGE}"
+            )
+            source = "public"
+        elif self.api_token:
+            url = (
+                f"{self.api_base_url}/user/ssh_signing_keys"
+                f"?per_page={self._SIGNING_KEYS_PER_PAGE}"
+            )
+            source = "token"
+        else:
+            result["error"] = (
+                "no GitHub username discovered; pass --github-user or --github-token"
+            )
+            return result
+
+        status, data, error = await self._github_get(url)
+        if status == 200 and isinstance(data, list):
+            matches: List[Dict[str, Any]] = []
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                if self._public_key_blob(item.get("key")) == wanted_blob:
+                    matches.append(
+                        {
+                            "id": item.get("id"),
+                            "title": item.get("title"),
+                            "created_at": item.get("created_at"),
+                        }
+                    )
+            result["checked"] = True
+            result["is_signing_key"] = bool(matches)
+            result["matches"] = matches
+            result["source"] = source
+            return result
+
+        if status == 404 and target_username and source == "public":
+            result["error"] = f"GitHub user not found: {target_username}"
+        elif status in (403, 429):
+            result["error"] = (
+                "GitHub API rate limited or forbidden; provide "
+                "--github-token or retry later"
+            )
+        elif status == 401:
+            result["error"] = "GitHub API returned HTTP 401 (invalid token)"
+        elif status == 0:
+            result["error"] = error or "GitHub API request failed"
+        elif status == 200:
+            result["error"] = error or "invalid GitHub API response"
+        else:
+            result["error"] = f"GitHub API returned HTTP {status}"
+        return result
+
     async def cleanup(self) -> None:
         """Clean up resources like HTTP sessions."""
         if self._session:
@@ -358,6 +521,27 @@ class GitHubEnterpriseProvider(GitHubProvider):
         self.api_token: Optional[str] = None
         self.api_base_url = f"https://{hostname}"
         self._session: Optional[aiohttp.ClientSession] = None
+
+    async def check_signing_key(
+        self, public_key: str, username: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """GitHub.com signing-key check does not apply to Enterprise hosts.
+
+        The inherited implementation would query ``https://{hostname}``
+        with github.com's URL layout (and Enterprise tokens are
+        force-cleared), so report honestly that the check was not run.
+        """
+        return {
+            "checked": False,
+            "is_signing_key": None,
+            "username": username,
+            "matches": [],
+            "source": None,
+            "error": (
+                "GitHub commit-signing key check is not supported for "
+                "GitHub Enterprise targets"
+            ),
+        }
 
     async def discover_organizations(
         self, private_key_path: str, username: str

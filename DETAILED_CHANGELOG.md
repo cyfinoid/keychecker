@@ -9,6 +9,55 @@ below; drop sections that genuinely don't apply.
 
 ---
 
+## 2026-12-18 — GitHub commit-signing key check
+
+**Summary:** Added a GitHub commit-signing key check. When GitHub is among
+the validated providers, KeyChecker asks GitHub's public
+`GET /users/{username}/ssh_signing_keys` endpoint whether the key being
+analyzed is registered as an SSH signing key (used for signed commits and
+tags — a separate list from SSH authentication keys). Signing-only keys
+fail SSH authentication yet can still forge signed commits, so SSH
+validation alone cannot detect them.
+
+**What/why/how:**
+- `GitHubProvider.check_signing_key(public_key, username=None)` compares
+  the base64 key blob locally (comments/whitespace ignored; the public
+  key is never transmitted). Username resolution: SSH banner →
+  `--github-user` → `GET /user` when `--github-token`/`GITHUB_TOKEN` is
+  set; if `/user` fails with a token, falls back to the authenticated
+  `GET /user/ssh_signing_keys` endpoint.
+- Fail-soft: 404 (user not found), 403/429 (rate limit), 401, 5xx, bad
+  JSON and network errors all return `checked: false` with a reason and
+  never change the exit code. `GitHubEnterpriseProvider` overrides the
+  check to report "not supported" (the inherited URL layout would hit
+  the wrong host and Enterprise tokens are force-cleared).
+- CLI: new `--github-user USERNAME` flag (validated as a GitHub login,
+  rejected with `--no-validate`); the check runs automatically whenever
+  `github` appears in validation results; JSON documents gain a top-level
+  `github_signing_key` field (`checked`, `is_signing_key`, `username`,
+  `matches` with `id`/`title`/`created_at`, `source`, `error`); human
+  output gains a `GitHub Commit Signing:` section.
+- `ServerValidator.check_github_signing_key()` delegates to the built-in
+  provider and returns `None` when the provider lacks the capability (test
+  doubles, custom-only runs), so `github_signing_key` stays `null`.
+- Docs: `Readme.md` (features, option reference, examples, dedicated
+  section, supported-servers row), `docs/security.md` (data handling).
+
+**Commands:** `pytest -q tests/ --cov=keychecker --cov-report=term-missing`
+(464 passed, 12 skipped, 3 deselected; 82.67% coverage ≥ 80 floor);
+`ruff format --check` / `ruff check` clean; `mypy keychecker/ tests/`
+clean. Live smoke against api.github.com with a generated ed25519 key:
+`--validate github --github-user torvalds` → "not registered" (checked
+true, source public); token path with `GITHUB_TOKEN` resolved the token
+owner via `GET /user` and checked the public endpoint.
+
+**Notes:** New tests live in `tests/test_github_signing_key.py`
+(in-process aiohttp server for the wire behavior, formatter goldens, CLI
+integration and flag validation). No commit made — maintainer signs
+commits.
+
+---
+
 ## 2026-12-10 — uv build-tool pin bump 0.13.4 → 0.13.13 (supersedes PR #65)
 
 **Summary:** Regenerated `requirements-uv.txt` for uv 0.13.13 (still
