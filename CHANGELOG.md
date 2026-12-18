@@ -12,6 +12,17 @@ right heading. Record the blow-by-blow detail (commands, diffs, reasoning) in
 
 ### Added
 
+- GitHub commit-signing key check: when GitHub is validated, KeyChecker
+  now queries the public `GET /users/{username}/ssh_signing_keys`
+  endpoint and reports whether the key is registered as a signing key
+  for signed commits (a separate list from SSH authentication keys —
+  signing-only keys fail SSH auth yet can still sign commits). Username
+  is taken from the SSH banner, the new `--github-user` flag (for
+  signing-only keys), or `GET /user` when `--github-token` is set.
+  Results appear under `GitHub Commit Signing:` in human output and as
+  the top-level `github_signing_key` object in `--json`; the check is
+  fail-soft and GitHub Enterprise targets report `not checked`.
+
 - End-to-end test tiers closing the biggest coverage gap: a loopback
   sshd tier (`tests/test_e2e_sshd.py`) drives real `ssh`/`git`
   subprocesses — the public-key handshake, GitHub-style "success banner

@@ -55,6 +55,12 @@ a trusted network when possible.
   sent only as an `Authorization` header to api.github.com and is never
   logged or written to outputs. GitHub Enterprise targets force-clear the
   token so github.com credentials are never sent to self-hosted hosts.
+- The GitHub commit-signing key check queries the public
+  `GET /users/{username}/ssh_signing_keys` endpoint (or `GET /user` with a
+  token to resolve the token owner). Only the username is sent; the public
+  key derived from the private key is compared locally and never
+  transmitted. The check is fail-soft — API errors never change the exit
+  code.
 
 ## Supply-chain security automation
 

@@ -192,6 +192,23 @@ class ServerValidator:
             server_name, result = await completed
             yield server_name, result
 
+    async def check_github_signing_key(
+        self, public_key: str, username: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Check whether ``public_key`` is a GitHub commit-signing key.
+
+        Delegates to the built-in ``github`` provider (public REST
+        endpoint ``/users/{username}/ssh_signing_keys``). Returns ``None``
+        when no GitHub provider with that capability is registered (for
+        example test doubles or custom-only runs), so callers can tell
+        "check unavailable" apart from "checked, no match".
+        """
+        provider = self.providers.get("github")
+        checker = getattr(provider, "check_signing_key", None)
+        if checker is None:
+            return None
+        return cast(Dict[str, Any], await checker(public_key, username))
+
     async def discover_organizations_only(
         self,
         private_key_path: str,

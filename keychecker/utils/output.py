@@ -56,6 +56,10 @@ class OutputFormatter:
         """Format only the organization discovery results."""
         return self._format_organization_discovery_human_readable(org_discovery_results)
 
+    def format_github_signing_key(self, result: Dict[str, Any]) -> str:
+        """Format the GitHub commit-signing key check result."""
+        return self._format_github_signing_key_human_readable(result)
+
     def format_repository_discovery_results(
         self, repo_discovery_results: Dict[str, Any]
     ) -> str:
@@ -293,6 +297,37 @@ class OutputFormatter:
         org_note = org_discovery_results.get("org_discovery_note")
         if org_note:
             lines.append(f"⚠️  {org_note}")
+
+        return "\n".join(lines)
+
+    def _format_github_signing_key_human_readable(self, result: Dict[str, Any]) -> str:
+        """Format the GitHub commit-signing key check in human-readable form."""
+        lines = ["", "GitHub Commit Signing:"]
+
+        if result.get("checked"):
+            account = result.get("username") or "token owner"
+            if result.get("is_signing_key"):
+                matches = result.get("matches") or [{}]
+                for match in matches:
+                    title = match.get("title") or "untitled"
+                    details = []
+                    if match.get("id") is not None:
+                        details.append(f"id {match['id']}")
+                    if match.get("created_at"):
+                        details.append(f"added {match['created_at']}")
+                    suffix = f" ({', '.join(details)})" if details else ""
+                    lines.append(
+                        f"- Signing key: ✅ match — '{title}'{suffix} "
+                        f"(account: {account})"
+                    )
+            else:
+                lines.append(
+                    "- Signing key: ❌ not registered as a commit-signing key "
+                    f"(account: {account})"
+                )
+        else:
+            reason = result.get("error") or "unknown reason"
+            lines.append(f"- Signing key: ⚠️  not checked — {reason}")
 
         return "\n".join(lines)
 

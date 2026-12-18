@@ -57,6 +57,10 @@ What's new in v1.8.0:
 - **Username extraction**: Parses SSH identity banners to recover mapped usernames
 - **Organization discovery**: Identifies user membership in organizations (GitHub API),
   or target a known org directly with `--org` / `--no-org-discovery`
+- **GitHub commit-signing key check**: When GitHub is validated, checks
+  whether the key is registered as an SSH **signing key** (used for signed
+  commits/tags — a separate list from authentication keys) via GitHub's
+  public `/users/{username}/ssh_signing_keys` endpoint
 - **Parallel validation**: `--validate all` and multi-provider checks run
   concurrently (bounded by `--concurrency`)
 
@@ -252,6 +256,10 @@ Options:
                         ProxyJump/ProxyCommand, per-host users)
   
   --github-token TOKEN  GitHub API token for enhanced organization discovery
+  --github-user USERNAME GitHub username to check for a commit-signing key
+                        match (needed when the key is signing-only and
+                        cannot authenticate over SSH; requires GitHub
+                        validation)
   --no-progress         Disable progress bars during repository discovery
   
   --public-out FILE     Save derived public key to file
@@ -292,6 +300,12 @@ keychecker ~/.ssh/id_ed25519
 # Validate against GitHub only
 keychecker ~/.ssh/id_rsa --validate github
 
+# Check whether a signing-only key is registered as a GitHub commit-signing key
+keychecker ~/.ssh/id_ed25519 --validate github --github-user alice
+
+# Same check using a token (resolves the token owner via GET /user)
+keychecker ~/.ssh/id_ed25519 --validate github --github-token ghp_your_token_here
+
 # Validate against Hugging Face only
 keychecker ~/.ssh/id_rsa --validate huggingface
 
@@ -330,7 +344,7 @@ keychecker --version
 
 | Server | Host | Features | Notes |
 |--------|------|----------|-------|
-| **GitHub** | `git@github.com` | Username extraction, Organization discovery | SaaS platform |
+| **GitHub** | `git@github.com` | Username extraction, Organization discovery, Commit-signing key check | SaaS platform |
 | **GitLab** | `git@gitlab.com` | Username extraction | SaaS and Selfhostable platform |
 | **Bitbucket** | `git@bitbucket.org` | Key confirmation | SaaS Platform |
 | **Codeberg** | `git@codeberg.org` | Username extraction | SaaS based on forgejo |
@@ -364,6 +378,30 @@ silent empty list):
 | `none` | GitLab, Bitbucket, Azure DevOps, SourceHut, Launchpad, and others | Not available; manual `--org` targeting still works for repository discovery |
 
 Manual `--org` targeting works for every provider regardless of capability.
+
+### GitHub Commit-Signing Key Check
+
+GitHub stores SSH keys in two independent lists: **authentication keys**
+(used for git over SSH) and **signing keys** (used to sign commits and
+tags). A key found on a developer's machine may be registered only as a
+signing key — it fails SSH authentication, yet can still forge signed
+commits. When GitHub is among the validated providers, KeyChecker queries
+the public `GET /users/{username}/ssh_signing_keys` endpoint and compares
+the key blob locally (the public key is never sent to GitHub).
+
+The username comes from, in order:
+
+1. the SSH validation banner (key authenticates as an authentication key),
+2. `--github-user USERNAME` (for signing-only keys, which fail SSH auth),
+3. `GET /user` when `--github-token` / `GITHUB_TOKEN` is configured.
+
+Without a username or token the check reports `not checked` with guidance
+rather than guessing. Results appear under `GitHub Commit Signing:` in
+human output and as the top-level `github_signing_key` object in `--json`
+(`checked`, `is_signing_key`, `username`, `matches` with `id`/`title`/
+`created_at`, `source`, `error`). GitHub Enterprise targets are not
+supported (reported as `not checked`). The check is fail-soft: API rate
+limits, 404s, or network errors never change the exit code.
 
 ### Custom / Self-Hosted Servers
 
